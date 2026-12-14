@@ -92,12 +92,12 @@
   .options summary::-webkit-details-marker { display: none; }
   .options summary::before { content: ""; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .15s; }
   .options[open] summary::before { transform: rotate(45deg); }
-  .options:has(#loop:checked) summary::after { content: "ループ ON"; padding: 0 .4rem; border-radius: .3rem; background: var(--accent); color: var(--on-accent); font-size: .72rem; font-weight: 700; line-height: 1.5; }
   .checks { display: grid; grid-template-columns: 1fr 1fr; column-gap: .75rem; }
   .checks label { display: flex; align-items: center; gap: .55rem; min-height: 2.4rem; font-size: .9rem; cursor: pointer; }
   input[type=checkbox] { flex: none; width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--text); cursor: pointer; }
   .checks { padding-top: .35rem; }
   .options .row { padding-bottom: .35rem; }
+  .inline-check { display: flex; align-items: center; gap: .45rem; min-height: 2.75rem; margin-left: auto; font-weight: 600; cursor: pointer; }
 
   .block { padding: .5rem 0 .6rem; border-top: 1px solid var(--rule); }
   .options + .block { margin-top: .6rem; }
@@ -166,9 +166,8 @@
       <input type="range" id="seek" aria-label="再生位置" min="0" max="0" step="1" value="0">
     </section>
     <details class="options">
-      <summary>ループ・クリック</summary>
+      <summary>クリック設定</summary>
       <div class="checks">
-        <label><input type="checkbox" id="loop">ループ</label>
         <label><input type="checkbox" id="loopCue" checked>ループ前に合図</label>
         <label><input type="checkbox" id="countIn" checked>カウント1小節</label>
         <label><input type="checkbox" id="metronome">メトロノーム</label>
@@ -189,7 +188,7 @@
       </div>
       <div class="row">
         <span class="label">範囲</span>
-        <span class="span-row"><input type="number" id="from" min="1" value="1" inputmode="numeric" aria-label="開始小節">〜<input type="number" id="to" min="1" value="1" inputmode="numeric" aria-label="終了小節">小節</span>
+        <span class="span-row"><input type="number" id="from" min="1" value="1" inputmode="numeric" aria-label="開始小節">〜<input type="number" id="to" min="1" value="1" inputmode="numeric" aria-label="終了小節">小節<label class="inline-check"><input type="checkbox" id="loop">ループ</label></span>
       </div>
     </section>
 
