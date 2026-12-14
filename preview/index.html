@@ -212,7 +212,6 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const RENDER_RATE = 22050;
 const RENDER_TAIL = 0.25;
 const FADE = 0.03;
 const state = { song: null, songId: null, ctx: null, ctxStale: false, limiter: null, master: null, clickGain: null, partGains: [], parts: [], run: null, runId: 0, retimer: 0, frame: 0, mode: "stopped", position: 0, pausedBySystem: false, seeking: false, scrub: null, underruns: 0 };
@@ -665,7 +664,7 @@ function ensureAudio() {
   if (state.ctx) state.ctx.close().catch(() => {});
   state.ctxStale = false;
   if (navigator.audioSession) navigator.audioSession.type = "playback";
-  const ctx = new AudioContext();
+  const ctx = new AudioContext({ latencyHint });
   state.ctx = ctx;
   ctx.onstatechange = () => {
     debugLog(`音声 ${ctx.state}`);
@@ -679,7 +678,7 @@ function ensureAudio() {
   state.master.connect(state.limiter);
   state.clickGain = new GainNode(ctx, { gain: clickLevel() });
   state.clickGain.connect(state.master);
-  debugLog(`音声を準備 ${ctx.sampleRate}Hz 遅延${Math.round((ctx.baseLatency ?? 0) * 1000)}ms`);
+  debugLog(`音声を準備 ${latencyHint} ${ctx.sampleRate}Hz 遅延${Math.round((ctx.baseLatency ?? 0) * 1000)}ms`);
 }
 
 const masterLevel = () => Number($("masterVolume").value) / 100 * MASTER_GAIN;
@@ -704,13 +703,21 @@ function setupPartGains() {
 
 const midiToHz = (pitch) => 440 * 2 ** ((pitch - 69) / 12);
 
+function squareWave(phase, harmonics) {
+  let sum = 0;
+  for (const k of harmonics) sum += Math.sin(2 * Math.PI * k * phase) / k;
+  return sum * 4 / Math.PI;
+}
+
 function addTone(data, start, end, frequency, peak, square) {
-  const rate = RENDER_RATE;
+  const rate = state.ctx.sampleRate;
   const release = Math.max(start + 0.03, end - 0.03);
   const attackEnd = start + 0.01;
   const sustain = peak * 0.7;
   const decay = Math.exp(-1 / (0.1 * rate));
-  const fade = Math.exp(-1 / (0.01 * rate));
+  const fade = Math.exp(-1 / (0.015 * rate));
+  const harmonics = [];
+  if (square) for (let k = 1; k * frequency < rate / 2; k += 2) harmonics.push(k);
   const step = frequency / rate;
   const first = Math.max(0, Math.ceil(start * rate));
   const last = Math.min(data.length, Math.ceil((release + 0.1) * rate));
@@ -721,18 +728,34 @@ function addTone(data, start, end, frequency, peak, square) {
     if (t < attackEnd) level = peak * (t - start) / 0.01;
     else if (t < release) level = sustain + (level - sustain) * decay;
     else level *= fade;
-    const wave = square ? (phase < 0.5 ? 1 : -1) : phase < 0.25 ? 4 * phase : phase < 0.75 ? 2 - 4 * phase : 4 * phase - 4;
+    const wave = square ? squareWave(phase, harmonics) : phase < 0.25 ? 4 * phase : phase < 0.75 ? 2 - 4 * phase : 4 * phase - 4;
     data[i] += wave * level;
     phase += step;
     if (phase >= 1) phase -= 1;
   }
 }
 
+const clickWaves = new Map();
+
+function addClick(data, time, frequency) {
+  const rate = state.ctx.sampleRate;
+  const key = `${rate} ${frequency}`;
+  if (!clickWaves.has(key)) {
+    const wave = new Float32Array(Math.ceil(0.13 * rate));
+    addTone(wave, 0, 0.05, frequency, 0.25, true);
+    clickWaves.set(key, wave);
+  }
+  const wave = clickWaves.get(key);
+  const offset = Math.round(time * rate);
+  const end = Math.min(wave.length, data.length - offset);
+  for (let i = 0; i < end; i++) data[offset + i] += wave[i];
+}
+
 function renderRange(fromTick, toTick, tps, loop) {
   const song = state.song;
   const channels = song.tracks.length + 1;
-  const length = Math.ceil(((toTick - fromTick) / tps + RENDER_TAIL) * RENDER_RATE);
-  const buffer = new AudioBuffer({ numberOfChannels: channels, length, sampleRate: RENDER_RATE });
+  const length = Math.ceil(((toTick - fromTick) / tps + RENDER_TAIL) * state.ctx.sampleRate);
+  const buffer = new AudioBuffer({ numberOfChannels: channels, length, sampleRate: state.ctx.sampleRate });
   const timeOf = (tick) => (tick - fromTick) / tps;
   song.tracks.forEach((track, i) => {
     const data = buffer.getChannelData(i);
@@ -747,18 +770,18 @@ function renderRange(fromTick, toTick, tps, loop) {
     const cue = loop && $("loopCue").checked && tick >= toTick - song.measureTicks;
     if (!cue && !$("metronome").checked) continue;
     const downbeat = tick % song.measureTicks === 0;
-    addTone(clicks, timeOf(tick), timeOf(tick) + 0.05, cue ? (downbeat ? 2093 : 1568) : (downbeat ? 1760 : 1320), 0.25, true);
+    addClick(clicks, timeOf(tick), cue ? (downbeat ? 2093 : 1568) : (downbeat ? 1760 : 1320));
   }
   return buffer;
 }
 
 function renderCountIn(tps) {
   const song = state.song;
-  const buffer = new AudioBuffer({ numberOfChannels: 1, length: Math.ceil((song.measureTicks / tps + RENDER_TAIL) * RENDER_RATE), sampleRate: RENDER_RATE });
+  const buffer = new AudioBuffer({ numberOfChannels: 1, length: Math.ceil((song.measureTicks / tps + RENDER_TAIL) * state.ctx.sampleRate), sampleRate: state.ctx.sampleRate });
   const data = buffer.getChannelData(0);
   for (let k = 0; k < song.measureTicks / song.beatTicks; k++) {
     const time = k * song.beatTicks / tps;
-    addTone(data, time, time + 0.05, k === 0 ? 2093 : 1568, 0.25, true);
+    addClick(data, time, k === 0 ? 2093 : 1568);
   }
   return buffer;
 }
@@ -854,7 +877,7 @@ function play() {
 
 async function start(tick, countIn) {
   ensureAudio();
-  keepAlive.play().catch(() => {});
+  keepAlive.play().catch(error => debugLog(`メディア 再生失敗 ${error.name}`));
   const id = ++state.runId;
   const ctx = state.ctx;
   await ctx.resume();
@@ -969,7 +992,9 @@ function silentWav() {
 const keepAlive = new Audio(silentWav());
 keepAlive.loop = true;
 
-const debugging = new URLSearchParams(location.search).has("debug");
+const query = new URLSearchParams(location.search);
+const debugging = query.has("debug");
+const latencyHint = query.get("latency") === "playback" ? "playback" : "interactive";
 
 function debugLog(text) {
   if (!debugging) return;
