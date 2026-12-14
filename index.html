@@ -210,8 +210,9 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const LOOKAHEAD = 0.2;
-const state = { song: null, songId: null, ctx: null, limiter: null, master: null, clickGain: null, partGains: [], parts: [], timer: 0, mode: "stopped", position: 0, seeking: false, scrub: null, voices: new Set() };
+const RENDER_TAIL = 0.25;
+const FADE = 0.03;
+const state = { song: null, songId: null, ctx: null, ctxStale: false, limiter: null, master: null, clickGain: null, partGains: [], parts: [], run: null, runId: 0, retimer: 0, frame: 0, mode: "stopped", position: 0, pausedBySystem: false, seeking: false, scrub: null };
 
 const PART_TOKENS = 6;
 const LETTER_STEPS = [0, 2, 4, 5, 7, 9, 11];
@@ -590,6 +591,7 @@ function showSong(record) {
   state.song = song;
   state.songId = record.id;
   localStorage.setItem("lastSong", record.id);
+  if ("mediaSession" in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: record.name, artist: "MIDI練習プレーヤー" });
   setRange($("tempo"), saved.tempo ?? Math.round(song.bpm));
   $("tempoNumber").value = $("tempo").value;
   for (const id of ["from", "to"]) $(id).max = song.measures;
@@ -656,14 +658,22 @@ function applyGains() {
 }
 
 function ensureAudio() {
-  if (state.ctx) return;
+  if (state.ctx && !state.ctxStale) return;
+  if (state.ctx) state.ctx.close().catch(() => {});
+  state.ctxStale = false;
   if (navigator.audioSession) navigator.audioSession.type = "playback";
-  state.ctx = new AudioContext();
-  state.limiter = new DynamicsCompressorNode(state.ctx, { threshold: -6, knee: 0, ratio: 20, attack: 0.002, release: 0.1 });
-  state.limiter.connect(state.ctx.destination);
-  state.master = new GainNode(state.ctx, { gain: masterLevel() });
+  const ctx = new AudioContext({ latencyHint: "playback" });
+  state.ctx = ctx;
+  ctx.onstatechange = () => {
+    if (ctx !== state.ctx || ctx.state === "running") return;
+    state.ctxStale = true;
+    if (state.mode === "playing") pause();
+  };
+  state.limiter = new DynamicsCompressorNode(ctx, { threshold: -6, knee: 0, ratio: 20, attack: 0.002, release: 0.1 });
+  state.limiter.connect(ctx.destination);
+  state.master = new GainNode(ctx, { gain: masterLevel() });
   state.master.connect(state.limiter);
-  state.clickGain = new GainNode(state.ctx, { gain: clickLevel() });
+  state.clickGain = new GainNode(ctx, { gain: clickLevel() });
   state.clickGain.connect(state.master);
 }
 
@@ -687,74 +697,106 @@ function setupPartGains() {
   });
 }
 
-function playTone(destination, frequency, start, end, peak, type) {
-  const ctx = state.ctx;
-  const osc = new OscillatorNode(ctx, { type, frequency });
-  const env = new GainNode(ctx, { gain: 0 });
-  const release = Math.max(start + 0.03, end - 0.03);
-  env.gain.setValueAtTime(0, start);
-  env.gain.linearRampToValueAtTime(peak, start + 0.01);
-  env.gain.setTargetAtTime(peak * 0.7, start + 0.01, 0.1);
-  env.gain.setTargetAtTime(0, release, 0.015);
-  osc.connect(env).connect(destination);
-  osc.start(start);
-  osc.stop(release + 0.1);
-  state.voices.add(osc);
-  osc.onended = () => { state.voices.delete(osc); env.disconnect(); };
-}
-
 const midiToHz = (pitch) => 440 * 2 ** ((pitch - 69) / 12);
 
-function schedule() {
-  const s = state.run;
-  const song = state.song;
-  const horizon = state.ctx.currentTime + LOOKAHEAD;
-  while (true) {
-    const windowEnd = Math.min(s.toTick, s.anchorTick + (horizon - s.anchorTime) * s.tps);
-    if (windowEnd <= s.cursor) return;
-    const timeOf = (tick) => s.anchorTime + (tick - s.anchorTick) / s.tps;
-    const firstBeat = Math.ceil(s.cursor / song.beatTicks) * song.beatTicks;
-    for (let tick = firstBeat; tick < windowEnd; tick += song.beatTicks) {
-      const counting = tick < s.countInEnd;
-      const loopCue = $("loop").checked && $("loopCue").checked && tick >= s.toTick - song.measureTicks;
-      if (!counting && !loopCue && !$("metronome").checked) continue;
-      const offset = counting ? tick - s.countInEnd : tick;
-      const downbeat = (offset % song.measureTicks + song.measureTicks) % song.measureTicks === 0;
-      const cue = counting || loopCue;
-      playTone(state.clickGain, cue ? (downbeat ? 2093 : 1568) : (downbeat ? 1760 : 1320), timeOf(tick), timeOf(tick) + 0.05, 0.25, "square");
-    }
-    const noteFloor = Math.max(s.cursor, s.countInEnd);
-    song.tracks.forEach((track, i) => {
-      for (const note of track.notes) {
-        if (note.start < noteFloor || note.start >= windowEnd) continue;
-        const end = Math.min(note.end, s.toTick);
-        playTone(state.partGains[i], midiToHz(note.pitch), timeOf(note.start), timeOf(end), 0.25 * note.velocity / 127, "triangle");
-      }
-    });
-    s.cursor = windowEnd;
-    if (windowEnd < s.toTick) return;
-    const endTime = timeOf(s.toTick);
-    if (!$("loop").checked) {
-      s.stopAt = endTime + 0.15;
-      clearInterval(state.timer);
-      state.timer = 0;
-      return;
-    }
-    s.anchorTime = endTime;
-    s.anchorTick = s.fromTick;
-    s.cursor = s.fromTick;
-    s.countInEnd = -Infinity;
-    s.loops += 1;
-    s.segments.push({ time: endTime, tick: s.fromTick, tps: s.tps });
+function squareWave(phase, harmonics) {
+  let sum = 0;
+  for (const k of harmonics) sum += Math.sin(2 * Math.PI * k * phase) / k;
+  return sum * 4 / Math.PI;
+}
+
+function addTone(data, start, end, frequency, peak, square) {
+  const rate = state.ctx.sampleRate;
+  const release = Math.max(start + 0.03, end - 0.03);
+  const attackEnd = start + 0.01;
+  const sustain = peak * 0.7;
+  const decay = Math.exp(-1 / (0.1 * rate));
+  const fade = Math.exp(-1 / (0.015 * rate));
+  const harmonics = [];
+  if (square) for (let k = 1; k * frequency < rate / 2; k += 2) harmonics.push(k);
+  const step = frequency / rate;
+  const first = Math.max(0, Math.ceil(start * rate));
+  const last = Math.min(data.length, Math.ceil((release + 0.1) * rate));
+  let phase = (first / rate - start) * frequency % 1;
+  let level = 0;
+  for (let i = first; i < last; i++) {
+    const t = i / rate;
+    if (t < attackEnd) level = peak * (t - start) / 0.01;
+    else if (t < release) level = sustain + (level - sustain) * decay;
+    else level *= fade;
+    const wave = square ? squareWave(phase, harmonics) : phase < 0.25 ? 4 * phase : phase < 0.75 ? 2 - 4 * phase : 4 * phase - 4;
+    data[i] += wave * level;
+    phase += step;
+    if (phase >= 1) phase -= 1;
   }
 }
 
-function currentTick() {
+const clickWaves = new Map();
+
+function addClick(data, time, frequency) {
+  const rate = state.ctx.sampleRate;
+  const key = `${rate} ${frequency}`;
+  if (!clickWaves.has(key)) {
+    const wave = new Float32Array(Math.ceil(0.13 * rate));
+    addTone(wave, 0, 0.05, frequency, 0.25, true);
+    clickWaves.set(key, wave);
+  }
+  const wave = clickWaves.get(key);
+  const offset = Math.round(time * rate);
+  const end = Math.min(wave.length, data.length - offset);
+  for (let i = 0; i < end; i++) data[offset + i] += wave[i];
+}
+
+function renderRange(fromTick, toTick, tps, loop) {
+  const song = state.song;
+  const channels = song.tracks.length + 1;
+  const length = Math.ceil(((toTick - fromTick) / tps + RENDER_TAIL) * state.ctx.sampleRate);
+  const buffer = new AudioBuffer({ numberOfChannels: channels, length, sampleRate: state.ctx.sampleRate });
+  const timeOf = (tick) => (tick - fromTick) / tps;
+  song.tracks.forEach((track, i) => {
+    const data = buffer.getChannelData(i);
+    for (const note of track.notes) {
+      if (note.start < fromTick || note.start >= toTick) continue;
+      addTone(data, timeOf(note.start), timeOf(Math.min(note.end, toTick)), midiToHz(note.pitch), 0.25 * note.velocity / 127, false);
+    }
+  });
+  const clicks = buffer.getChannelData(channels - 1);
+  const beat = song.beatTicks;
+  for (let tick = Math.ceil(fromTick / beat) * beat; tick < toTick; tick += beat) {
+    const cue = loop && $("loopCue").checked && tick >= toTick - song.measureTicks;
+    if (!cue && !$("metronome").checked) continue;
+    const downbeat = tick % song.measureTicks === 0;
+    addClick(clicks, timeOf(tick), cue ? (downbeat ? 2093 : 1568) : (downbeat ? 1760 : 1320));
+  }
+  return buffer;
+}
+
+function renderCountIn(tps) {
+  const song = state.song;
+  const buffer = new AudioBuffer({ numberOfChannels: 1, length: Math.ceil((song.measureTicks / tps + RENDER_TAIL) * state.ctx.sampleRate), sampleRate: state.ctx.sampleRate });
+  const data = buffer.getChannelData(0);
+  for (let k = 0; k < song.measureTicks / song.beatTicks; k++) {
+    const time = k * song.beatTicks / tps;
+    addClick(data, time, k === 0 ? 2093 : 1568);
+  }
+  return buffer;
+}
+
+function audioNow() {
+  const ctx = state.ctx;
+  const stamp = ctx.getOutputTimestamp();
+  if (!stamp.performanceTime) return ctx.currentTime;
+  return Math.min(ctx.currentTime, stamp.contextTime + (performance.now() - stamp.performanceTime) / 1000);
+}
+
+function runPosition() {
   const s = state.run;
-  const now = state.ctx.currentTime;
-  while (s.segments.length > 1 && s.segments[1].time <= now) s.segments.shift();
-  const segment = s.segments[0];
-  return segment.tick + Math.max(0, now - segment.time) * segment.tps;
+  const now = audioNow();
+  if (now < s.mainStart) return { tick: s.countIn ? Math.max(s.begin - (s.mainStart - now) * s.tps, s.begin - state.song.measureTicks) : s.begin, counting: s.countIn, loops: 0 };
+  const span = s.toTick - s.fromTick;
+  const elapsed = s.begin - s.fromTick + (now - s.mainStart) * s.tps;
+  if (!s.loop) return { tick: s.fromTick + Math.min(elapsed, span), counting: false, loops: 0 };
+  return { tick: s.fromTick + elapsed % span, counting: false, loops: Math.floor(elapsed / span) };
 }
 
 function selectedRange() {
@@ -775,18 +817,17 @@ function updateSeekBounds() {
   setRange($("seek"), state.position / song.beatTicks);
 }
 
-function showPosition(tick) {
+function showPosition(tick, counting = false) {
   const song = state.song;
-  if (state.mode === "playing" && tick < state.run.countInEnd) {
-    $("position").textContent = `カウント ${Math.ceil((state.run.countInEnd - tick) / song.beatTicks)}`;
+  if (counting) {
+    $("position").textContent = `カウント ${Math.ceil((state.run.begin - tick) / song.beatTicks)}`;
     return;
   }
   const measure = Math.floor(tick / song.measureTicks) + 1;
   const beat = Math.floor((tick % song.measureTicks) / song.beatTicks) + 1;
   const prefix = state.mode === "paused" ? "一時停止中 " : "";
-  const toTick = state.mode === "playing" ? state.run.toTick : Infinity;
-  const loopSoon = state.mode === "playing" && $("loop").checked && tick >= toTick - song.measureTicks;
-  const suffix = loopSoon ? ` ↺ あと${Math.ceil((toTick - tick) / song.beatTicks)}拍` : "";
+  const loopSoon = state.mode === "playing" && state.run.loop && tick >= state.run.toTick - song.measureTicks;
+  const suffix = loopSoon ? ` ↺ あと${Math.ceil((state.run.toTick - tick) / song.beatTicks)}拍` : "";
   $("position").textContent = `${prefix}${measure} 小節 ${beat} 拍 / ${song.measures} 小節${suffix}`;
 }
 
@@ -795,63 +836,97 @@ function renderTransport() {
   $("play").toggleAttribute("data-playing", playing);
   $("play").setAttribute("aria-label", playing ? "一時停止" : "再生");
   $("stop").disabled = state.mode === "stopped";
+  if ("mediaSession" in navigator) navigator.mediaSession.playbackState = playing ? "playing" : state.mode === "paused" ? "paused" : "none";
   if (state.mode !== "playing") { showPosition(state.position); drawScore(state.position); }
 }
 
 function animate() {
+  state.frame = 0;
   if (state.mode !== "playing") return;
-  if (state.run.stopAt !== undefined && state.ctx.currentTime >= state.run.stopAt) { stop(); return; }
-  const now = currentTick();
-  const tick = Math.min(now, state.run.toTick - 1);
+  const position = runPosition();
+  state.run.loops = position.loops;
+  const tick = Math.min(position.tick, state.run.toTick - 1);
   if (!state.seeking) {
-    showPosition(tick);
-    if (tick >= state.run.countInEnd) setRange($("seek"), Math.floor(tick / state.song.beatTicks));
-    drawScore(now);
+    showPosition(tick, position.counting);
+    if (!position.counting) setRange($("seek"), Math.floor(tick / state.song.beatTicks));
+    drawScore(position.tick);
   }
-  requestAnimationFrame(animate);
+  state.frame = requestAnimationFrame(animate);
 }
 
 function playingTick() {
-  const tick = Math.max(currentTick(), state.run.countInEnd);
+  const position = runPosition();
+  const tick = position.counting ? state.run.begin : position.tick;
   return Math.floor(Math.min(tick, state.run.toTick - 1) / state.song.beatTicks) * state.song.beatTicks;
 }
 
 function silence() {
-  clearInterval(state.timer);
-  state.timer = 0;
-  for (const osc of state.voices) { try { osc.stop(); } catch {} }
-  state.voices.clear();
+  state.runId += 1;
+  clearTimeout(state.retimer);
+  const run = state.run;
+  if (!run || run.silenced) return;
+  run.silenced = true;
+  const now = run.ctx.currentTime;
+  for (const fader of run.faders) fader.gain.setTargetAtTime(0, now, FADE / 3);
+  for (const source of run.sources) {
+    source.onended = null;
+    try { source.stop(now + FADE * 2); } catch {}
+  }
+}
+
+function play() {
+  start(state.position, state.mode === "stopped" && $("countIn").checked).catch(showError);
 }
 
 async function start(tick, countIn) {
   ensureAudio();
-  await state.ctx.resume();
-  setupPartGains();
+  keepAlive.play().catch(() => {});
+  const id = ++state.runId;
+  const ctx = state.ctx;
+  await ctx.resume();
   const song = state.song;
   state.position = tick;
   updateSeekBounds();
   const { fromTick, toTick } = selectedRange();
   const begin = state.position;
-  const lead = countIn ? song.measureTicks : 0;
+  const loop = $("loop").checked;
   const tps = tempo() * song.tpq / 60;
-  const anchorTime = state.ctx.currentTime + 0.1;
-  state.run = {
-    fromTick, toTick, tps, anchorTime,
-    anchorTick: begin - lead, cursor: begin - lead, countInEnd: begin, loops: 0,
-    segments: [{ time: anchorTime, tick: begin - lead, tps }],
-  };
+  const main = renderRange(fromTick, toTick, tps, loop);
+  const lead = countIn ? renderCountIn(tps) : null;
+  if (id !== state.runId || ctx !== state.ctx) return;
+  setupPartGains();
+  const out = new GainNode(ctx);
+  const splitter = new ChannelSplitterNode(ctx, { numberOfOutputs: main.numberOfChannels });
+  out.connect(splitter);
+  state.partGains.forEach((gain, i) => splitter.connect(gain, i));
+  splitter.connect(state.clickGain, main.numberOfChannels - 1);
+  const source = new AudioBufferSourceNode(ctx, { buffer: main, loop, loopStart: 0, loopEnd: (toTick - fromTick) / tps });
+  source.connect(out);
+  const t0 = ctx.currentTime + 0.05;
+  const mainStart = t0 + (lead ? song.measureTicks / tps : 0);
+  const run = { id, ctx, fromTick, toTick, tps, begin, countIn: Boolean(lead), loop, mainStart, loops: 0, sources: [source], faders: [out], silenced: false };
+  if (lead) {
+    const count = new AudioBufferSourceNode(ctx, { buffer: lead });
+    const leadOut = new GainNode(ctx);
+    count.connect(leadOut).connect(state.clickGain);
+    count.start(t0);
+    run.sources.push(count);
+    run.faders.push(leadOut);
+  }
+  source.onended = () => { if (state.run === run && state.mode === "playing") stop(); };
+  source.start(mainStart, (begin - fromTick) / tps);
+  state.run = run;
   state.mode = "playing";
+  state.pausedBySystem = false;
   renderTransport();
-  schedule();
-  clearInterval(state.timer);
-  state.timer = setInterval(schedule, 25);
-  requestAnimationFrame(animate);
+  if (!state.frame) state.frame = requestAnimationFrame(animate);
 }
 
 function pause() {
   state.position = playingTick();
   silence();
   state.mode = "paused";
+  keepAlive.pause();
   setRange($("seek"), state.position / state.song.beatTicks);
   renderTransport();
 }
@@ -859,18 +934,25 @@ function pause() {
 function stop() {
   silence();
   state.mode = "stopped";
+  state.pausedBySystem = false;
+  keepAlive.pause();
   if (!state.song) return;
   state.position = selectedRange().fromTick;
   updateSeekBounds();
   renderTransport();
 }
 
-function changeRange() {
-  if (!state.song) return;
-  if (state.mode !== "playing") { updateSeekBounds(); renderTransport(); return; }
+function restart() {
+  if (state.mode !== "playing") return;
   const tick = playingTick();
   silence();
   start(tick, false).catch(showError);
+}
+
+function changeRange() {
+  if (!state.song) return;
+  if (state.mode !== "playing") { updateSeekBounds(); renderTransport(); return; }
+  restart();
 }
 
 function seekTo() {
@@ -882,6 +964,35 @@ function seekTo() {
 }
 
 const tempo = () => Number($("tempo").value);
+
+function changeTempo() {
+  if (state.mode !== "playing") return;
+  clearTimeout(state.retimer);
+  state.retimer = setTimeout(restart, 250);
+}
+
+function silentWav() {
+  const samples = 80000;
+  const view = new DataView(new ArrayBuffer(44 + samples * 2));
+  const text = (offset, value) => [...value].forEach((c, i) => view.setUint8(offset + i, c.charCodeAt(0)));
+  text(0, "RIFF");
+  view.setUint32(4, 36 + samples * 2, true);
+  text(8, "WAVEfmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, 8000, true);
+  view.setUint32(28, 16000, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  text(36, "data");
+  view.setUint32(40, samples * 2, true);
+  return URL.createObjectURL(new Blob([view], { type: "audio/wav" }));
+}
+
+const keepAlive = new Audio(silentWav());
+keepAlive.loop = true;
+
 
 function scrubBounds() {
   const { fromTick, toTick } = selectedRange();
@@ -927,18 +1038,9 @@ function endScrub(e) {
   renderTransport();
 }
 
-function changeTempo() {
-  if (state.mode !== "playing" || state.run.stopAt !== undefined) return;
-  const s = state.run;
-  s.anchorTime = s.anchorTime + (s.cursor - s.anchorTick) / s.tps;
-  s.anchorTick = s.cursor;
-  s.tps = tempo() * state.song.tpq / 60;
-  s.segments.push({ time: s.anchorTime, tick: s.anchorTick, tps: s.tps });
-}
-
 $("play").addEventListener("click", () => {
   if (state.mode === "playing") { pause(); return; }
-  start(state.position, state.mode === "stopped" && $("countIn").checked).catch(showError);
+  play();
 });
 $("stop").addEventListener("click", stop);
 $("seek").addEventListener("pointerdown", () => { state.seeking = true; });
@@ -958,7 +1060,10 @@ $("score").addEventListener("pointercancel", endScrub);
 new ResizeObserver(() => { if (state.mode !== "playing" && state.song) drawScore(state.position); }).observe($("score"));
 $("seek").addEventListener("change", seekTo);
 for (const id of ["from", "to"]) $(id).addEventListener("change", changeRange);
-$("loop").addEventListener("change", () => { if (state.mode !== "playing" && state.song) drawScore(state.position); });
+for (const id of ["loop", "loopCue", "metronome"]) $(id).addEventListener("change", () => {
+  if (state.mode === "playing") restart();
+  else if (state.song) drawScore(state.position);
+});
 restoreCommonSettings();
 pairRange($("tempo"), $("tempoNumber"), changeTempo);
 pairRange($("clickVolume"), $("clickVolumeNumber"), applyClickVolume);
@@ -974,6 +1079,24 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault();
   $("play").click();
 });
+keepAlive.addEventListener("play", () => {
+  if (state.mode === "paused" && state.pausedBySystem) play();
+});
+keepAlive.addEventListener("pause", () => {
+  if (state.mode !== "playing") return;
+  pause();
+  state.pausedBySystem = true;
+});
+if ("mediaSession" in navigator) {
+  const actions = {
+    play: () => { if (state.song && state.mode !== "playing") play(); },
+    pause: () => { if (state.mode === "playing") pause(); },
+    stop: () => stop(),
+  };
+  for (const [action, handler] of Object.entries(actions)) {
+    try { navigator.mediaSession.setActionHandler(action, handler); } catch {}
+  }
+}
 refreshSongList().catch(showError);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
