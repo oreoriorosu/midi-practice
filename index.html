@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MIDI練習プレーヤー</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { margin: 0 auto; max-width: 40rem; padding: 1rem; line-height: 1.5; }
+  h1 { font-size: 1.2rem; margin: 0 0 .75rem; }
+  fieldset { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: .5rem; margin: 0 0 1rem; padding: .75rem 1rem; }
+  legend { padding: 0 .25rem; font-weight: 600; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+  .row + .row { margin-top: .5rem; }
+  .row.slider { flex-wrap: nowrap; }
+  .row.slider input[type=range] { min-width: 0; }
+  button { font: inherit; font-size: 1.1rem; padding: .5rem 1.5rem; min-width: 7rem; border-radius: .5rem; }
+  input[type=number] { width: 4rem; font: inherit; }
+  input[type=range] { flex: 1; min-width: 8rem; }
+  select { font: inherit; font-size: 1rem; min-height: 2.5rem; flex: 1; min-width: 0; max-width: 100%; }
+  .position { font-variant-numeric: tabular-nums; font-size: 1.1rem; }
+  .part { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+  .part > span { width: 5rem; }
+  .part + .part { margin-top: .75rem; }
+  .error { color: #c00; }
+  .score { position: sticky; top: 0; z-index: 1; background: Canvas; padding: .25rem 0; margin-bottom: .75rem; }
+  #score { display: block; width: 100%; height: 10rem; }
+  .part > span { border-left: .5rem solid var(--part-color); padding-left: .4rem; }
+  label { white-space: nowrap; }
+  button.small { font-size: 1rem; padding: .3rem .8rem; min-width: 0; min-height: 2.5rem; }
+  #remove { color: #c62828; }
+  .row.song { flex-wrap: nowrap; }
+  .file { position: relative; display: inline-block; padding: .5rem 1rem; border: 1px solid currentColor; border-radius: .5rem; cursor: pointer; }
+  .file:focus-within { outline: 2px solid Highlight; outline-offset: 2px; }
+  .file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  footer { font-size: .85rem; opacity: .75; }
+</style>
+</head>
+<body>
+<h1>MIDI練習プレーヤー</h1>
+<div class="score" id="scoreBox" hidden><canvas id="score" role="img" aria-label="流れる譜面"></canvas></div>
+
+<fieldset>
+  <legend>曲</legend>
+  <div class="row song">
+    <select id="song" aria-label="曲" hidden></select>
+    <button id="remove" type="button" class="small" hidden>削除</button>
+  </div>
+  <div class="row">
+    <label class="file">＋ MIDIを追加<input type="file" id="files" multiple></label>
+  </div>
+  <p id="empty" hidden>この端末にはまだ曲がありません。「＋ MIDIを追加」から .mid ファイルを選んでください。</p>
+  <p id="message" class="error" hidden></p>
+</fieldset>
+
+<fieldset>
+  <legend>再生</legend>
+  <div class="row">
+    <button id="play" type="button" disabled>▶ 再生</button>
+    <button id="stop" type="button" disabled>■ 停止</button>
+    <span class="position" id="position" aria-live="off">– / –</span>
+  </div>
+  <div class="row slider">
+    <label for="seek">位置</label>
+    <input type="range" id="seek" min="0" max="0" step="1" value="0">
+  </div>
+  <div class="row slider">
+    <label for="tempo">テンポ ♩=</label>
+    <input type="range" id="tempo" min="30" max="180" step="1" value="100">
+    <input type="number" id="tempoNumber" min="30" max="180" step="1" aria-label="テンポ（数値）">
+  </div>
+  <div class="row">
+    <label>開始 <input type="number" id="from" min="1" value="1"> 小節</label>
+    <label>終了 <input type="number" id="to" min="1" value="1"> 小節</label>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="loop"> ループ</label>
+    <label><input type="checkbox" id="loopCue" checked> ループ前に合図</label>
+    <label><input type="checkbox" id="countIn" checked> カウント1小節</label>
+    <label><input type="checkbox" id="metronome"> メトロノーム</label>
+  </div>
+  <div class="row slider">
+    <label for="clickVolume">クリック音量</label>
+    <input type="range" id="clickVolume" min="0" max="100" step="1" value="60">
+    <input type="number" id="clickVolumeNumber" min="0" max="100" step="1" aria-label="クリック音量（数値）">
+  </div>
+</fieldset>
+
+<fieldset id="partsBox" hidden>
+  <legend>パート</legend>
+  <div id="parts"></div>
+</fieldset>
+
+<footer>
+  <p>追加した曲は、この端末のブラウザの中にだけ保存されます。外部には送信しません。</p>
+</footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const LOOKAHEAD = 0.2;
+const state = { song: null, ctx: null, master: null, clickGain: null, partGains: [], parts: [], timer: 0, mode: "stopped", position: 0, seeking: false, voices: new Set() };
+
+const PART_COLORS = ["#e63946", "#f77f00", "#2a9d4f", "#1f5fd1", "#9b5de5", "#6c757d"];
+const LETTER_STEPS = [0, 2, 4, 5, 7, 9, 11];
+const SHARP_ORDER = [3, 0, 4, 1, 5, 2, 6];
+const FLAT_ORDER = [6, 2, 5, 1, 4, 0, 3];
+const VISIBLE_MEASURES = 3;
+const PLAYHEAD = 0.15;
+const SCORE_GAPS = 19.5;
+
+function spell(pitch, sharps) {
+  const pc = pitch % 12;
+  const keyAlter = Array(7).fill(0);
+  if (sharps > 0) for (const letter of SHARP_ORDER.slice(0, sharps)) keyAlter[letter] = 1;
+  if (sharps < 0) for (const letter of FLAT_ORDER.slice(0, -sharps)) keyAlter[letter] = -1;
+  const result = (letter, alter) => ({ step: ((pitch - LETTER_STEPS[letter] - alter) / 12 - 1) * 7 + letter, alter });
+  for (let letter = 0; letter < 7; letter++) {
+    if ((LETTER_STEPS[letter] + keyAlter[letter] + 12) % 12 === pc) return result(letter, keyAlter[letter]);
+  }
+  const white = LETTER_STEPS.indexOf(pc);
+  if (white >= 0) return result(white, 0);
+  const flatLetters = sharps < 0 ? FLAT_ORDER.slice(0, 1 - sharps) : [6];
+  const upper = LETTER_STEPS.indexOf((pc + 1) % 12);
+  if (flatLetters.includes(upper)) return result(upper, -1);
+  return result(LETTER_STEPS.indexOf((pc + 11) % 12), 1);
+}
+
+function displayWindows(tick, aheadTicks) {
+  const song = state.song;
+  if (!$("loop").checked) return [{ shift: 0, from: 0, to: song.measures * song.measureTicks, loop: false }];
+  const { fromTick, toTick } = state.mode === "playing" ? state.run : selectedRange();
+  const span = toTick - fromTick;
+  const windows = [];
+  const first = state.mode === "playing" && state.run.loops > 0 ? -1 : 0;
+  for (let k = first; fromTick + k * span <= tick + aheadTicks; k++) windows.push({ shift: k * span, from: fromTick, to: toTick, loop: true });
+  return windows;
+}
+
+function drawScore(tick) {
+  const canvas = $("score");
+  const song = state.song;
+  const dpr = window.devicePixelRatio || 1;
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+  }
+  const g = canvas.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, width, height);
+  if (!song) return;
+  const ink = getComputedStyle(canvas).color;
+  const gap = height / SCORE_GAPS;
+  const half = gap / 2;
+  const trebleTop = gap * 3.5;
+  const bassTop = trebleTop + gap * 8;
+  const pxPerTick = width * (1 - PLAYHEAD) / (VISIBLE_MEASURES * song.measureTicks);
+  const playheadX = width * PLAYHEAD;
+  const xOf = (t) => playheadX + (t - tick) * pxPerTick;
+  const line = (x1, y1, x2, y2) => { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+
+  g.strokeStyle = ink;
+  g.globalAlpha = 0.45;
+  g.lineWidth = 1;
+  for (const top of [trebleTop, bassTop]) for (let k = 0; k < 5; k++) line(0, top + k * gap, width, top + k * gap);
+  g.globalAlpha = 0.6;
+  g.fillStyle = ink;
+  g.font = `${gap * 1.3}px system-ui, sans-serif`;
+  const windows = displayWindows(tick, (width - playheadX) / pxPerTick);
+  for (const w of windows) {
+    for (let m = Math.ceil(w.from / song.measureTicks); m * song.measureTicks <= w.to; m++) {
+      const x = xOf(m * song.measureTicks + w.shift);
+      if (x < 0 || x > width) continue;
+      line(x, trebleTop, x, bassTop + gap * 4);
+      if (m * song.measureTicks < w.to) g.fillText(String(m + 1), x + 3, trebleTop - gap * 2.2);
+    }
+    if (w.loop) {
+      const x = xOf(w.to + w.shift);
+      if (x >= 0 && x <= width) {
+        g.save();
+        g.globalAlpha = 0.9;
+        g.strokeStyle = g.fillStyle = "#9b5de5";
+        g.lineWidth = 3;
+        line(x, trebleTop - gap, x, bassTop + gap * 5);
+        g.font = `bold ${gap * 1.4}px system-ui, sans-serif`;
+        g.fillText(`↺${w.from / song.measureTicks + 1}`, x + 4, bassTop + gap * 6.2);
+        g.restore();
+      }
+    }
+  }
+
+  g.globalAlpha = 0.9;
+  g.strokeStyle = "#e63946";
+  g.lineWidth = 2;
+  line(playheadX, gap, playheadX, height - gap);
+
+  const accidentals = [];
+  song.tracks.forEach((track, i) => {
+    const audible = partLevel(i) > 0;
+    for (const w of windows) {
+      for (const note of track.notes) {
+        if (note.start < w.from) continue;
+        if (note.start >= w.to) break;
+        const start = note.start + w.shift;
+        const end = Math.min(note.end, w.to) + w.shift;
+        const x1 = xOf(start);
+        const x2 = xOf(end);
+        if (x2 < 0) continue;
+        if (x1 > width) break;
+        const accidental = drawNote(g, track, i, note, x1, x2, start <= tick && tick < end, audible);
+        if (accidental) accidentals.push(accidental);
+      }
+    }
+  });
+
+  g.font = `bold ${gap * 1.9}px system-ui, sans-serif`;
+  g.textAlign = "right";
+  g.lineWidth = 3;
+  g.strokeStyle = getComputedStyle(canvas.parentElement).backgroundColor;
+  for (const a of accidentals) {
+    g.globalAlpha = a.alpha;
+    g.strokeText(a.glyph, a.x, a.y);
+    g.fillStyle = ink;
+    g.fillText(a.glyph, a.x, a.y);
+  }
+  g.textAlign = "left";
+  g.globalAlpha = 1;
+}
+
+function drawNote(g, track, i, note, x1, x2, sounding, audible) {
+  const canvas = $("score");
+  const ink = getComputedStyle(canvas).color;
+  const gap = canvas.clientHeight / SCORE_GAPS;
+  const half = gap / 2;
+  const trebleTop = gap * 3.5;
+  const bassTop = trebleTop + gap * 8;
+  const staffY = (step) => track.treble ? trebleTop + (38 - step) * half : bassTop + (26 - step) * half;
+  const rx = gap * 0.62;
+  const ry = gap * 0.45;
+  const y = staffY(note.step);
+  const hx = x1 + rx + 1 + i * 2.5;
+  const line = (xa, ya, xb, yb) => { g.beginPath(); g.moveTo(xa, ya); g.lineTo(xb, yb); g.stroke(); };
+  g.globalAlpha = audible ? 0.9 : 0.18;
+  g.strokeStyle = ink;
+  g.lineWidth = 1;
+  const ledgers = [];
+  if (track.treble) {
+    for (let k = 28; k >= note.step; k -= 2) ledgers.push(k);
+    for (let k = 40; k <= note.step; k += 2) ledgers.push(k);
+  } else {
+    for (let k = 28; k <= note.step; k += 2) ledgers.push(k);
+    for (let k = 16; k >= note.step; k -= 2) ledgers.push(k);
+  }
+  for (const k of ledgers) line(hx - rx * 1.6, staffY(k), hx + rx * 1.6, staffY(k));
+  g.fillStyle = track.color;
+  g.globalAlpha = audible ? (sounding ? 0.6 : 0.38) : 0.08;
+  g.fillRect(x1 + 1, y - ry * 0.7, Math.max(0, x2 - x1 - 3), ry * 1.4);
+  g.globalAlpha = audible ? 1 : 0.25;
+  g.beginPath();
+  g.ellipse(hx, y, sounding ? rx * 1.12 : rx, sounding ? ry * 1.12 : ry, -0.35, 0, Math.PI * 2);
+  g.fill();
+  if (!note.alter) return null;
+  return { glyph: note.alter > 0 ? "♯" : "♭", x: hx - rx * 1.1, y: y + gap * 0.65, alpha: audible ? 1 : 0.3 };
+}
+
+function parseMidi(buffer) {
+  const view = new DataView(buffer);
+  const bytes = new Uint8Array(buffer);
+  const text = (start, length) => new TextDecoder().decode(bytes.subarray(start, start + length));
+  if (text(0, 4) !== "MThd") throw new Error("MIDIファイルではありません");
+  const division = view.getUint16(12);
+  if (division & 0x8000) throw new Error("SMPTE形式の時間単位には対応していません");
+  const trackCount = view.getUint16(10);
+  let p = 8 + view.getUint32(4);
+  const readVar = () => {
+    let value = 0, b;
+    do { b = bytes[p++]; value = (value << 7) | (b & 0x7f); } while (b & 0x80);
+    return value;
+  };
+  const song = { tpq: division, bpm: 120, num: 4, den: 4, keySharps: 0, tracks: [], endTick: 0 };
+  let tempoSeen = false, meterSeen = false, keySeen = false;
+  for (let t = 0; t < trackCount; t++) {
+    if (text(p, 4) !== "MTrk") throw new Error("トラックが壊れています");
+    const end = p + 8 + view.getUint32(p + 4);
+    p += 8;
+    let tick = 0, status = 0, name = "";
+    const open = new Map();
+    const notes = [];
+    while (p < end) {
+      tick += readVar();
+      if (bytes[p] & 0x80) status = bytes[p++];
+      if (status === 0xff) {
+        const type = bytes[p++];
+        const length = readVar();
+        if (type === 0x03 && !name) name = text(p, length);
+        if (type === 0x51 && !tempoSeen) { song.bpm = 60e6 / ((bytes[p] << 16) | (bytes[p + 1] << 8) | bytes[p + 2]); tempoSeen = true; }
+        if (type === 0x58 && !meterSeen) { song.num = bytes[p]; song.den = 2 ** bytes[p + 1]; meterSeen = true; }
+        if (type === 0x59 && !keySeen) { song.keySharps = (bytes[p] << 24) >> 24; keySeen = true; }
+        p += length;
+      } else if (status === 0xf0 || status === 0xf7) {
+        p += readVar();
+      } else {
+        const kind = status & 0xf0;
+        const key = ((status & 0x0f) << 7) | bytes[p];
+        const pitch = bytes[p++];
+        const velocity = kind === 0xc0 || kind === 0xd0 ? 0 : bytes[p++];
+        if (kind === 0x90 && velocity > 0) {
+          open.set(key, { tick, velocity });
+        } else if (kind === 0x80 || kind === 0x90) {
+          const started = open.get(key);
+          if (started) {
+            notes.push({ start: started.tick, end: tick, pitch, velocity: started.velocity });
+            open.delete(key);
+          }
+        }
+      }
+    }
+    p = end;
+    song.endTick = Math.max(song.endTick, tick);
+    if (notes.length) song.tracks.push({ name: name || `トラック${t + 1}`, notes: notes.sort((a, b) => a.start - b.start) });
+  }
+  song.beatTicks = song.tpq * 4 / song.den;
+  song.measureTicks = song.beatTicks * song.num;
+  if (!song.tracks.length) throw new Error("音符が見つかりません");
+  song.measures = Math.max(1, Math.ceil(song.endTick / song.measureTicks));
+  for (const [i, track] of song.tracks.entries()) {
+    const mean = track.notes.reduce((sum, n) => sum + n.pitch, 0) / track.notes.length;
+    track.treble = mean >= 60;
+    track.color = PART_COLORS[i % PART_COLORS.length];
+    for (const note of track.notes) Object.assign(note, spell(note.pitch, song.keySharps));
+  }
+  return song;
+}
+
+function showError(error) {
+  $("message").textContent = error.message ?? String(error);
+  $("message").hidden = false;
+}
+
+function pairRange(range, number, onChange) {
+  const apply = (value) => {
+    range.value = value;
+    number.value = range.value;
+    onChange(Number(range.value));
+  };
+  range.addEventListener("input", () => apply(range.value));
+  number.addEventListener("change", () => apply(number.value === "" ? range.value : number.value));
+  number.value = range.value;
+}
+
+const database = new Promise((resolve, reject) => {
+  const request = indexedDB.open("midi-practice", 1);
+  request.onupgradeneeded = () => request.result.createObjectStore("songs", { keyPath: "id", autoIncrement: true });
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+});
+
+async function songStore(mode, action) {
+  const store = (await database).transaction("songs", mode).objectStore("songs");
+  return new Promise((resolve, reject) => {
+    const request = action(store);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function refreshSongList(selectId) {
+  const songs = await songStore("readonly", (store) => store.getAll());
+  songs.sort((a, b) => a.name.localeCompare(b.name, "ja"));
+  $("song").replaceChildren(...songs.map((song) => new Option(song.name, song.id)));
+  $("song").hidden = songs.length === 0;
+  $("remove").hidden = songs.length === 0;
+  $("empty").hidden = songs.length > 0;
+  $("scoreBox").hidden = songs.length === 0;
+  $("partsBox").hidden = songs.length === 0;
+  if (!songs.length) { clearSong(); return; }
+  const preferred = selectId ?? Number(localStorage.getItem("lastSong"));
+  const chosen = songs.find((song) => song.id === preferred) ?? songs[0];
+  $("song").value = chosen.id;
+  showSong(chosen);
+}
+
+async function selectSong(id) {
+  showSong(await songStore("readonly", (store) => store.get(id)));
+}
+
+async function addFiles(files) {
+  let lastId;
+  const failures = [];
+  for (const file of files) {
+    try {
+      const data = await file.arrayBuffer();
+      parseMidi(data);
+      lastId = await songStore("readwrite", (store) => store.add({ name: file.name.replace(/\.midi?$/i, ""), data, addedAt: Date.now() }));
+    } catch (error) {
+      failures.push(`${file.name}（${error.message}）`);
+    }
+  }
+  if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+  await refreshSongList(lastId);
+  if (failures.length) showError(new Error(`読み込めなかったファイル: ${failures.join("、")}`));
+}
+
+async function removeSong() {
+  const id = Number($("song").value);
+  const name = $("song").selectedOptions[0]?.textContent ?? "";
+  if (!confirm(`「${name}」をこの端末から削除しますか？`)) return;
+  await songStore("readwrite", (store) => store.delete(id));
+  localStorage.removeItem("lastSong");
+  await refreshSongList();
+}
+
+function clearSong() {
+  state.song = null;
+  stop();
+  $("parts").replaceChildren();
+  $("play").disabled = true;
+  $("position").textContent = "– / –";
+  drawScore(0);
+}
+
+function showSong(record) {
+  stop();
+  $("message").hidden = true;
+  const song = parseMidi(record.data);
+  state.song = song;
+  localStorage.setItem("lastSong", record.id);
+  $("tempo").value = Math.round(song.bpm);
+  $("tempoNumber").value = $("tempo").value;
+  for (const id of ["from", "to"]) $(id).max = song.measures;
+  $("from").value = 1;
+  $("to").value = song.measures;
+  renderParts(song);
+  state.position = 0;
+  updateSeekBounds();
+  renderTransport();
+  $("play").disabled = false;
+}
+
+function renderParts(song) {
+  state.parts = song.tracks.map(() => ({ volume: 0.8, mute: false, solo: false }));
+  $("parts").replaceChildren(...song.tracks.map((track, i) => {
+    const row = document.createElement("div");
+    row.className = "part";
+    row.innerHTML = `
+      <span></span>
+      <input type="range" min="0" max="100" step="1" value="80">
+      <input type="number" min="0" max="100" step="1">
+      <label><input type="checkbox" data-kind="mute"> ミュート</label>
+      <label><input type="checkbox" data-kind="solo"> ソロ</label>`;
+    row.querySelector("span").textContent = track.name;
+    row.querySelector("span").style.setProperty("--part-color", track.color);
+    const range = row.querySelector("input[type=range]");
+    const number = row.querySelector("input[type=number]");
+    range.setAttribute("aria-label", `${track.name} 音量`);
+    number.setAttribute("aria-label", `${track.name} 音量（数値）`);
+    pairRange(range, number, (value) => { state.parts[i].volume = value / 100; applyGains(); });
+    for (const box of row.querySelectorAll("input[type=checkbox]")) {
+      box.setAttribute("aria-label", `${track.name} ${box.parentElement.textContent.trim()}`);
+      box.addEventListener("change", () => { state.parts[i][box.dataset.kind] = box.checked; applyGains(); });
+    }
+    return row;
+  }));
+}
+
+function partLevel(i) {
+  const part = state.parts[i];
+  const soloActive = state.parts.some((x) => x.solo);
+  if (part.mute || (soloActive && !part.solo)) return 0;
+  return part.volume;
+}
+
+function applyGains() {
+  if (state.mode !== "playing" && state.song) drawScore(state.position);
+  if (!state.ctx) return;
+  state.partGains.forEach((gain, i) => gain.gain.setTargetAtTime(partLevel(i), state.ctx.currentTime, 0.02));
+}
+
+function ensureAudio() {
+  if (state.ctx) return;
+  if (navigator.audioSession) navigator.audioSession.type = "playback";
+  state.ctx = new AudioContext();
+  state.master = new GainNode(state.ctx, { gain: 0.6 });
+  state.master.connect(state.ctx.destination);
+  state.clickGain = new GainNode(state.ctx, { gain: clickLevel() });
+  state.clickGain.connect(state.master);
+}
+
+const clickLevel = () => Number($("clickVolume").value) / 100;
+
+function applyClickVolume() {
+  if (state.clickGain) state.clickGain.gain.setTargetAtTime(clickLevel(), state.ctx.currentTime, 0.02);
+}
+
+function setupPartGains() {
+  state.partGains.forEach((g) => g.disconnect());
+  state.partGains = state.song.tracks.map((_, i) => {
+    const gain = new GainNode(state.ctx, { gain: partLevel(i) });
+    gain.connect(state.master);
+    return gain;
+  });
+}
+
+function playTone(destination, frequency, start, end, peak, type) {
+  const ctx = state.ctx;
+  const osc = new OscillatorNode(ctx, { type, frequency });
+  const env = new GainNode(ctx, { gain: 0 });
+  const release = Math.max(start + 0.03, end - 0.03);
+  env.gain.setValueAtTime(0, start);
+  env.gain.linearRampToValueAtTime(peak, start + 0.01);
+  env.gain.setTargetAtTime(peak * 0.7, start + 0.01, 0.1);
+  env.gain.setTargetAtTime(0, release, 0.015);
+  osc.connect(env).connect(destination);
+  osc.start(start);
+  osc.stop(release + 0.1);
+  state.voices.add(osc);
+  osc.onended = () => { state.voices.delete(osc); env.disconnect(); };
+}
+
+const midiToHz = (pitch) => 440 * 2 ** ((pitch - 69) / 12);
+
+function schedule() {
+  const s = state.run;
+  const song = state.song;
+  const horizon = state.ctx.currentTime + LOOKAHEAD;
+  while (true) {
+    const windowEnd = Math.min(s.toTick, s.anchorTick + (horizon - s.anchorTime) * s.tps);
+    if (windowEnd <= s.cursor) return;
+    const timeOf = (tick) => s.anchorTime + (tick - s.anchorTick) / s.tps;
+    const firstBeat = Math.ceil(s.cursor / song.beatTicks) * song.beatTicks;
+    for (let tick = firstBeat; tick < windowEnd; tick += song.beatTicks) {
+      const counting = tick < s.countInEnd;
+      const loopCue = $("loop").checked && $("loopCue").checked && tick >= s.toTick - song.measureTicks;
+      if (!counting && !loopCue && !$("metronome").checked) continue;
+      const offset = counting ? tick - s.countInEnd : tick;
+      const downbeat = (offset % song.measureTicks + song.measureTicks) % song.measureTicks === 0;
+      const cue = counting || loopCue;
+      playTone(state.clickGain, cue ? (downbeat ? 2093 : 1568) : (downbeat ? 1760 : 1320), timeOf(tick), timeOf(tick) + 0.05, 0.25, "square");
+    }
+    const noteFloor = Math.max(s.cursor, s.countInEnd);
+    song.tracks.forEach((track, i) => {
+      for (const note of track.notes) {
+        if (note.start < noteFloor || note.start >= windowEnd) continue;
+        const end = Math.min(note.end, s.toTick);
+        playTone(state.partGains[i], midiToHz(note.pitch), timeOf(note.start), timeOf(end), 0.25 * note.velocity / 127, "triangle");
+      }
+    });
+    s.cursor = windowEnd;
+    if (windowEnd < s.toTick) return;
+    const endTime = timeOf(s.toTick);
+    if (!$("loop").checked) {
+      s.stopAt = endTime + 0.15;
+      clearInterval(state.timer);
+      state.timer = 0;
+      return;
+    }
+    s.anchorTime = endTime;
+    s.anchorTick = s.fromTick;
+    s.cursor = s.fromTick;
+    s.countInEnd = -Infinity;
+    s.loops += 1;
+    s.segments.push({ time: endTime, tick: s.fromTick, tps: s.tps });
+  }
+}
+
+function currentTick() {
+  const s = state.run;
+  const now = state.ctx.currentTime;
+  while (s.segments.length > 1 && s.segments[1].time <= now) s.segments.shift();
+  const segment = s.segments[0];
+  return segment.tick + (now - segment.time) * segment.tps;
+}
+
+function selectedRange() {
+  const song = state.song;
+  const from = Math.min(Math.max(1, Number($("from").value) || 1), song.measures);
+  const to = Math.min(Math.max(from, Number($("to").value) || song.measures), song.measures);
+  $("from").value = from;
+  $("to").value = to;
+  return { fromTick: (from - 1) * song.measureTicks, toTick: to * song.measureTicks };
+}
+
+function updateSeekBounds() {
+  const song = state.song;
+  const { fromTick, toTick } = selectedRange();
+  state.position = Math.min(Math.max(state.position, fromTick), toTick - song.beatTicks);
+  $("seek").min = fromTick / song.beatTicks;
+  $("seek").max = toTick / song.beatTicks - 1;
+  $("seek").value = state.position / song.beatTicks;
+}
+
+function showPosition(tick) {
+  const song = state.song;
+  if (state.mode === "playing" && tick < state.run.countInEnd) {
+    $("position").textContent = `カウント ${Math.ceil((state.run.countInEnd - tick) / song.beatTicks)}`;
+    return;
+  }
+  const measure = Math.floor(tick / song.measureTicks) + 1;
+  const beat = Math.floor((tick % song.measureTicks) / song.beatTicks) + 1;
+  const prefix = state.mode === "paused" ? "一時停止中 " : "";
+  const toTick = state.mode === "playing" ? state.run.toTick : Infinity;
+  const loopSoon = state.mode === "playing" && $("loop").checked && tick >= toTick - song.measureTicks;
+  const suffix = loopSoon ? ` ↺ あと${Math.ceil((toTick - tick) / song.beatTicks)}拍` : "";
+  $("position").textContent = `${prefix}${measure} 小節 ${beat} 拍 / ${song.measures} 小節${suffix}`;
+}
+
+function renderTransport() {
+  $("play").textContent = state.mode === "playing" ? "❚❚ 一時停止" : "▶ 再生";
+  $("stop").disabled = state.mode === "stopped";
+  if (state.mode !== "playing") { showPosition(state.position); drawScore(state.position); }
+}
+
+function animate() {
+  if (state.mode !== "playing") return;
+  if (state.run.stopAt !== undefined && state.ctx.currentTime >= state.run.stopAt) { stop(); return; }
+  const now = currentTick();
+  const tick = Math.min(now, state.run.toTick - 1);
+  if (!state.seeking) {
+    showPosition(tick);
+    if (tick >= state.run.countInEnd) $("seek").value = Math.floor(tick / state.song.beatTicks);
+    drawScore(now);
+  }
+  requestAnimationFrame(animate);
+}
+
+function playingTick() {
+  const tick = Math.max(currentTick(), state.run.countInEnd);
+  return Math.floor(Math.min(tick, state.run.toTick - 1) / state.song.beatTicks) * state.song.beatTicks;
+}
+
+function silence() {
+  clearInterval(state.timer);
+  state.timer = 0;
+  for (const osc of state.voices) { try { osc.stop(); } catch {} }
+  state.voices.clear();
+}
+
+async function start(tick, countIn) {
+  ensureAudio();
+  await state.ctx.resume();
+  setupPartGains();
+  const song = state.song;
+  state.position = tick;
+  updateSeekBounds();
+  const { fromTick, toTick } = selectedRange();
+  const begin = state.position;
+  const lead = countIn ? song.measureTicks : 0;
+  const tps = tempo() * song.tpq / 60;
+  const anchorTime = state.ctx.currentTime + 0.1;
+  state.run = {
+    fromTick, toTick, tps, anchorTime,
+    anchorTick: begin - lead, cursor: begin - lead, countInEnd: begin, loops: 0,
+    segments: [{ time: anchorTime, tick: begin - lead, tps }],
+  };
+  state.mode = "playing";
+  renderTransport();
+  schedule();
+  clearInterval(state.timer);
+  state.timer = setInterval(schedule, 25);
+  requestAnimationFrame(animate);
+}
+
+function pause() {
+  state.position = playingTick();
+  silence();
+  state.mode = "paused";
+  $("seek").value = state.position / state.song.beatTicks;
+  renderTransport();
+}
+
+function stop() {
+  silence();
+  state.mode = "stopped";
+  if (!state.song) return;
+  state.position = selectedRange().fromTick;
+  updateSeekBounds();
+  renderTransport();
+}
+
+function changeRange() {
+  if (!state.song) return;
+  if (state.mode !== "playing") { updateSeekBounds(); renderTransport(); return; }
+  const tick = playingTick();
+  silence();
+  start(tick, false).catch(showError);
+}
+
+function seekTo() {
+  state.seeking = false;
+  const tick = Number($("seek").value) * state.song.beatTicks;
+  if (state.mode === "playing") { silence(); start(tick, false).catch(showError); return; }
+  state.position = tick;
+  renderTransport();
+}
+
+const tempo = () => Number($("tempo").value);
+
+function changeTempo() {
+  if (state.mode !== "playing" || state.run.stopAt !== undefined) return;
+  const s = state.run;
+  s.anchorTime = s.anchorTime + (s.cursor - s.anchorTick) / s.tps;
+  s.anchorTick = s.cursor;
+  s.tps = tempo() * state.song.tpq / 60;
+  s.segments.push({ time: s.anchorTime, tick: s.anchorTick, tps: s.tps });
+}
+
+$("play").addEventListener("click", () => {
+  if (state.mode === "playing") { pause(); return; }
+  start(state.position, state.mode === "stopped" && $("countIn").checked).catch(showError);
+});
+$("stop").addEventListener("click", stop);
+$("seek").addEventListener("pointerdown", () => { state.seeking = true; });
+$("seek").addEventListener("pointerup", () => { state.seeking = false; });
+$("seek").addEventListener("pointercancel", () => { state.seeking = false; });
+$("seek").addEventListener("input", () => {
+  if (!state.song) return;
+  const tick = Number($("seek").value) * state.song.beatTicks;
+  if (state.mode !== "playing") showPosition(tick);
+  drawScore(tick);
+});
+new ResizeObserver(() => { if (state.mode !== "playing" && state.song) drawScore(state.position); }).observe($("score"));
+$("seek").addEventListener("change", seekTo);
+for (const id of ["from", "to"]) $(id).addEventListener("change", changeRange);
+$("loop").addEventListener("change", () => { if (state.mode !== "playing" && state.song) drawScore(state.position); });
+pairRange($("tempo"), $("tempoNumber"), changeTempo);
+pairRange($("clickVolume"), $("clickVolumeNumber"), applyClickVolume);
+$("song").addEventListener("change", (e) => selectSong(Number(e.target.value)).catch(showError));
+$("files").addEventListener("change", (e) => {
+  addFiles([...e.target.files]).catch(showError).finally(() => { e.target.value = ""; });
+});
+$("remove").addEventListener("click", () => removeSong().catch(showError));
+document.addEventListener("keydown", (e) => {
+  if (e.code !== "Space" || e.target.matches("input, select, button")) return;
+  e.preventDefault();
+  $("play").click();
+});
+refreshSongList().catch(showError);
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
