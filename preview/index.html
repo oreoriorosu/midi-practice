@@ -664,7 +664,7 @@ function ensureAudio() {
   if (state.ctx) state.ctx.close().catch(() => {});
   state.ctxStale = false;
   if (navigator.audioSession) navigator.audioSession.type = "playback";
-  const ctx = new AudioContext({ latencyHint });
+  const ctx = new AudioContext({ latencyHint: "playback" });
   state.ctx = ctx;
   ctx.onstatechange = () => {
     debugLog(`音声 ${ctx.state}`);
@@ -678,7 +678,7 @@ function ensureAudio() {
   state.master.connect(state.limiter);
   state.clickGain = new GainNode(ctx, { gain: clickLevel() });
   state.clickGain.connect(state.master);
-  debugLog(`音声を準備 ${latencyHint} ${ctx.sampleRate}Hz 遅延${Math.round((ctx.baseLatency ?? 0) * 1000)}ms`);
+  debugLog(`音声を準備 ${ctx.sampleRate}Hz 遅延${Math.round((ctx.baseLatency ?? 0) * 1000)}ms`);
 }
 
 const masterLevel = () => Number($("masterVolume").value) / 100 * MASTER_GAIN;
@@ -786,9 +786,16 @@ function renderCountIn(tps) {
   return buffer;
 }
 
+function audioNow() {
+  const ctx = state.ctx;
+  const stamp = ctx.getOutputTimestamp();
+  if (!stamp.performanceTime) return ctx.currentTime;
+  return Math.min(ctx.currentTime, stamp.contextTime + (performance.now() - stamp.performanceTime) / 1000);
+}
+
 function runPosition() {
   const s = state.run;
-  const now = state.ctx.currentTime;
+  const now = audioNow();
   if (now < s.mainStart) return { tick: s.countIn ? Math.max(s.begin - (s.mainStart - now) * s.tps, s.begin - state.song.measureTicks) : s.begin, counting: s.countIn, loops: 0 };
   const span = s.toTick - s.fromTick;
   const elapsed = s.begin - s.fromTick + (now - s.mainStart) * s.tps;
@@ -992,9 +999,7 @@ function silentWav() {
 const keepAlive = new Audio(silentWav());
 keepAlive.loop = true;
 
-const query = new URLSearchParams(location.search);
-const debugging = query.has("debug");
-const latencyHint = query.get("latency") === "playback" ? "playback" : "interactive";
+const debugging = new URLSearchParams(location.search).has("debug");
 
 function debugLog(text) {
   if (!debugging) return;
