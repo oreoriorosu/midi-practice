@@ -1,7 +1,4 @@
 const CACHE = "midi-practice";
-const NETWORK_TIMEOUT = 2000;
-const OFFLINE_GRACE = 30000;
-let unreachableUntil = 0;
 
 async function precache() {
   const cache = await caches.open(CACHE);
@@ -18,11 +15,6 @@ async function respond(event) {
   });
   if (!cached) return network;
   event.waitUntil(network.catch(() => {}));
-  if (Date.now() < unreachableUntil) return cached;
-  const timeout = new Promise((resolve) => setTimeout(resolve, NETWORK_TIMEOUT, null));
-  const winner = await Promise.race([network.catch(() => null), timeout]);
-  if (winner && winner.ok) return winner;
-  unreachableUntil = Date.now() + OFFLINE_GRACE;
   return cached;
 }
 

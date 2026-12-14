@@ -212,7 +212,8 @@
 const $ = (id) => document.getElementById(id);
 const RENDER_TAIL = 0.25;
 const FADE = 0.03;
-const state = { song: null, songId: null, ctx: null, ctxStale: false, limiter: null, master: null, clickGain: null, partGains: [], parts: [], run: null, runId: 0, retimer: 0, frame: 0, mode: "stopped", position: 0, pausedBySystem: false, seeking: false, scrub: null };
+const CLICK_PEAK = 0.61;
+const state = { song: null, songId: null, ctx: null, ctxStale: false, master: null, clickGain: null, partGains: [], parts: [], run: null, runId: 0, retimer: 0, frame: 0, mode: "stopped", position: 0, pausedBySystem: false, seeking: false, scrub: null, prepared: null, prepareTimer: 0 };
 
 const PART_TOKENS = 6;
 const LETTER_STEPS = [0, 2, 4, 5, 7, 9, 11];
@@ -604,6 +605,7 @@ function showSong(record) {
   updateSeekBounds();
   renderTransport();
   $("play").disabled = false;
+  schedulePrepare();
 }
 
 function renderParts(song, saved) {
@@ -669,19 +671,37 @@ function ensureAudio() {
     state.ctxStale = true;
     if (state.mode === "playing") pause();
   };
-  state.limiter = new DynamicsCompressorNode(ctx, { threshold: -6, knee: 0, ratio: 20, attack: 0.002, release: 0.1 });
-  state.limiter.connect(ctx.destination);
+  const ceiling = softCeiling(ctx);
   state.master = new GainNode(ctx, { gain: masterLevel() });
-  state.master.connect(state.limiter);
+  state.master.connect(limiterInto(ctx, ceiling));
   state.clickGain = new GainNode(ctx, { gain: clickLevel() });
-  state.clickGain.connect(state.master);
+  state.clickGain.connect(limiterInto(ctx, ceiling));
+}
+
+function softCeiling(ctx) {
+  const curve = new Float32Array(4097);
+  for (let i = 0; i < curve.length; i++) {
+    const x = (i / 2048 - 1) * 2;
+    const a = Math.abs(x);
+    curve[i] = Math.sign(x) * (a <= 0.8 ? a : 0.8 + 0.2 * Math.tanh((a - 0.8) / 0.2));
+  }
+  const input = new GainNode(ctx, { gain: 0.5 });
+  input.connect(new WaveShaperNode(ctx, { curve })).connect(ctx.destination);
+  return input;
+}
+
+function limiterInto(ctx, destination) {
+  const limiter = new DynamicsCompressorNode(ctx, { threshold: -6, knee: 0, ratio: 20, attack: 0.002, release: 0.1 });
+  limiter.connect(destination);
+  return limiter;
 }
 
 const masterLevel = () => Number($("masterVolume").value) / 100 * MASTER_GAIN;
-const clickLevel = () => Number($("clickVolume").value) / 100;
+const clickLevel = () => Number($("clickVolume").value) / 100 * masterLevel();
 
 function applyMasterVolume() {
   if (state.master) state.master.gain.setTargetAtTime(masterLevel(), state.ctx.currentTime, 0.02);
+  applyClickVolume();
 }
 
 function applyClickVolume() {
@@ -699,21 +719,12 @@ function setupPartGains() {
 
 const midiToHz = (pitch) => 440 * 2 ** ((pitch - 69) / 12);
 
-function squareWave(phase, harmonics) {
-  let sum = 0;
-  for (const k of harmonics) sum += Math.sin(2 * Math.PI * k * phase) / k;
-  return sum * 4 / Math.PI;
-}
-
-function addTone(data, start, end, frequency, peak, square) {
-  const rate = state.ctx.sampleRate;
+function addTone(data, rate, start, end, frequency, peak) {
   const release = Math.max(start + 0.03, end - 0.03);
   const attackEnd = start + 0.01;
   const sustain = peak * 0.7;
   const decay = Math.exp(-1 / (0.1 * rate));
   const fade = Math.exp(-1 / (0.015 * rate));
-  const harmonics = [];
-  if (square) for (let k = 1; k * frequency < rate / 2; k += 2) harmonics.push(k);
   const step = frequency / rate;
   const first = Math.max(0, Math.ceil(start * rate));
   const last = Math.min(data.length, Math.ceil((release + 0.1) * rate));
@@ -724,7 +735,7 @@ function addTone(data, start, end, frequency, peak, square) {
     if (t < attackEnd) level = peak * (t - start) / 0.01;
     else if (t < release) level = sustain + (level - sustain) * decay;
     else level *= fade;
-    const wave = square ? squareWave(phase, harmonics) : phase < 0.25 ? 4 * phase : phase < 0.75 ? 2 - 4 * phase : 4 * phase - 4;
+    const wave = phase < 0.25 ? 4 * phase : phase < 0.75 ? 2 - 4 * phase : 4 * phase - 4;
     data[i] += wave * level;
     phase += step;
     if (phase >= 1) phase -= 1;
@@ -733,34 +744,73 @@ function addTone(data, start, end, frequency, peak, square) {
 
 const clickWaves = new Map();
 
+function clickWave(frequency, rate) {
+  const wave = new Float32Array(Math.ceil(0.15 * rate));
+  for (let i = 0; i < wave.length; i++) {
+    const t = i / rate;
+    wave[i] = CLICK_PEAK * Math.min(1, t / 0.001) * Math.exp(-t / 0.02) * Math.sin(2 * Math.PI * frequency * t);
+  }
+  return wave;
+}
+
 function addClick(data, time, frequency) {
   const rate = state.ctx.sampleRate;
   const key = `${rate} ${frequency}`;
-  if (!clickWaves.has(key)) {
-    const wave = new Float32Array(Math.ceil(0.13 * rate));
-    addTone(wave, 0, 0.05, frequency, 0.25, true);
-    clickWaves.set(key, wave);
-  }
+  if (!clickWaves.has(key)) clickWaves.set(key, clickWave(frequency, rate));
   const wave = clickWaves.get(key);
   const offset = Math.round(time * rate);
   const end = Math.min(wave.length, data.length - offset);
   for (let i = 0; i < end; i++) data[offset + i] += wave[i];
 }
 
-function renderRange(fromTick, toTick, tps, loop) {
-  const song = state.song;
-  const channels = song.tracks.length + 1;
-  const length = Math.ceil(((toTick - fromTick) / tps + RENDER_TAIL) * state.ctx.sampleRate);
-  const buffer = new AudioBuffer({ numberOfChannels: channels, length, sampleRate: state.ctx.sampleRate });
-  const timeOf = (tick) => (tick - fromTick) / tps;
-  song.tracks.forEach((track, i) => {
-    const data = buffer.getChannelData(i);
-    for (const note of track.notes) {
-      if (note.start < fromTick || note.start >= toTick) continue;
-      addTone(data, timeOf(note.start), timeOf(Math.min(note.end, toTick)), midiToHz(note.pitch), 0.25 * note.velocity / 127, false);
+const renderWorkerSource = `${addTone}
+onmessage = ({ data: { id, length, rate, notes } }) => {
+  const out = new Float32Array(length);
+  for (const [start, end, frequency, peak] of notes) addTone(out, rate, start, end, frequency, peak);
+  postMessage({ id, out }, [out.buffer]);
+};`;
+
+const renderPool = { workers: [], waiting: new Map(), next: 0 };
+
+function renderTrack(notes, length, rate) {
+  if (!renderPool.workers.length) {
+    const url = URL.createObjectURL(new Blob([renderWorkerSource], { type: "text/javascript" }));
+    const count = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
+    for (let i = 0; i < count; i++) {
+      const worker = new Worker(url);
+      worker.onmessage = ({ data }) => {
+        renderPool.waiting.get(data.id).resolve(data.out);
+        renderPool.waiting.delete(data.id);
+      };
+      worker.onerror = (event) => {
+        for (const job of renderPool.waiting.values()) job.reject(new Error(event.message || "音の準備に失敗しました"));
+        renderPool.waiting.clear();
+      };
+      renderPool.workers.push(worker);
     }
+  }
+  const id = ++renderPool.next;
+  return new Promise((resolve, reject) => {
+    renderPool.waiting.set(id, { resolve, reject });
+    renderPool.workers[id % renderPool.workers.length].postMessage({ id, length, rate, notes });
   });
-  const clicks = buffer.getChannelData(channels - 1);
+}
+
+async function renderRange(fromTick, toTick, tps, loop) {
+  const song = state.song;
+  const rate = state.ctx.sampleRate;
+  const length = Math.ceil(((toTick - fromTick) / tps + RENDER_TAIL) * rate);
+  const timeOf = (tick) => (tick - fromTick) / tps;
+  const tracks = await Promise.all(song.tracks.map((track) => renderTrack(
+    track.notes
+      .filter((note) => note.start >= fromTick && note.start < toTick)
+      .map((note) => [timeOf(note.start), timeOf(Math.min(note.end, toTick)), midiToHz(note.pitch), 0.25 * note.velocity / 127]),
+    length,
+    rate,
+  )));
+  const buffer = new AudioBuffer({ numberOfChannels: tracks.length + 1, length, sampleRate: rate });
+  tracks.forEach((data, i) => buffer.copyToChannel(data, i));
+  const clicks = buffer.getChannelData(tracks.length);
   const beat = song.beatTicks;
   for (let tick = Math.ceil(fromTick / beat) * beat; tick < toTick; tick += beat) {
     const cue = loop && $("loopCue").checked && tick >= toTick - song.measureTicks;
@@ -769,6 +819,26 @@ function renderRange(fromTick, toTick, tps, loop) {
     addClick(clicks, timeOf(tick), cue ? (downbeat ? 2093 : 1568) : (downbeat ? 1760 : 1320));
   }
   return buffer;
+}
+
+function prepared(fromTick, toTick, tps, loop) {
+  const key = [state.songId, fromTick, toTick, tps, loop, loop && $("loopCue").checked, $("metronome").checked, state.ctx.sampleRate].join();
+  if (state.prepared?.key !== key) {
+    const buffer = renderRange(fromTick, toTick, tps, loop);
+    state.prepared = { key, buffer };
+    buffer.catch(() => { if (state.prepared?.buffer === buffer) state.prepared = null; });
+  }
+  return state.prepared.buffer;
+}
+
+function schedulePrepare() {
+  clearTimeout(state.prepareTimer);
+  state.prepareTimer = setTimeout(() => {
+    if (!state.song || state.mode === "playing") return;
+    ensureAudio();
+    const { fromTick, toTick } = selectedRange();
+    prepared(fromTick, toTick, tempo() * state.song.tpq / 60, $("loop").checked).catch(() => {});
+  }, 300);
 }
 
 function renderCountIn(tps) {
@@ -891,7 +961,7 @@ async function start(tick, countIn) {
   const begin = state.position;
   const loop = $("loop").checked;
   const tps = tempo() * song.tpq / 60;
-  const main = renderRange(fromTick, toTick, tps, loop);
+  const main = await prepared(fromTick, toTick, tps, loop);
   const lead = countIn ? renderCountIn(tps) : null;
   if (id !== state.runId || ctx !== state.ctx) return;
   setupPartGains();
@@ -1074,6 +1144,7 @@ $("files").addEventListener("change", (e) => {
 });
 $("remove").addEventListener("click", () => removeSong().catch(showError));
 $("practice").addEventListener("change", saveSettings);
+$("practice").addEventListener("change", schedulePrepare);
 document.addEventListener("keydown", (e) => {
   if (e.code !== "Space" || e.target.matches("input, select, button, summary")) return;
   e.preventDefault();
