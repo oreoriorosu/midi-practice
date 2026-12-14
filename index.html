@@ -2,112 +2,227 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
 <title>MIDI練習プレーヤー</title>
 <link rel="icon" href="data:,">
 <style>
-  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-  body { margin: 0 auto; max-width: 40rem; padding: 1rem; line-height: 1.5; }
-  h1 { font-size: 1.2rem; margin: 0 0 .75rem; }
-  fieldset { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: .5rem; margin: 0 0 1rem; padding: .75rem 1rem; }
-  legend { padding: 0 .25rem; font-weight: 600; }
-  .row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
-  .row + .row { margin-top: .5rem; }
-  .row.slider { flex-wrap: nowrap; }
-  .row.slider input[type=range] { min-width: 0; }
-  button { font: inherit; font-size: 1.1rem; padding: .5rem 1.5rem; min-width: 7rem; border-radius: .5rem; }
-  input[type=number] { width: 4rem; font: inherit; }
-  input[type=range] { flex: 1; min-width: 8rem; }
-  select { font: inherit; font-size: 1rem; min-height: 2.5rem; flex: 1; min-width: 0; max-width: 100%; }
-  .position { font-variant-numeric: tabular-nums; font-size: 1.1rem; }
-  .part { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-  .part > span { width: 5rem; }
-  .part + .part { margin-top: .75rem; }
-  .error { color: #c00; }
-  .score { position: sticky; top: 0; z-index: 1; background: Canvas; padding: .25rem 0; margin-bottom: .75rem; }
-  #score { display: block; width: 100%; height: 10rem; }
-  .part > span { border-left: .5rem solid var(--part-color); padding-left: .4rem; }
-  label { white-space: nowrap; }
-  button.small { font-size: 1rem; padding: .3rem .8rem; min-width: 0; min-height: 2.5rem; }
-  #remove { color: #c62828; }
-  .row.song { flex-wrap: nowrap; }
-  .file { position: relative; display: inline-block; padding: .5rem 1rem; border: 1px solid currentColor; border-radius: .5rem; cursor: pointer; }
-  .file:focus-within { outline: 2px solid Highlight; outline-offset: 2px; }
-  .file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-  footer { font-size: .85rem; opacity: .75; }
+  :root {
+    color-scheme: light dark;
+    --sans: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+    --bg: #e6e6e1;
+    --panel: #f3f3ef;
+    --text: #141414;
+    --muted: #6b6b66;
+    --rule: #c6c6bf;
+    --track: #a9a9a2;
+    --accent: #ff5317;
+    --on-accent: #141414;
+    --score-bg: var(--panel);
+    --playhead: #ff5317;
+    --loop: #141414;
+    --part-0: #2b62c7;
+    --part-1: #1b8a66;
+    --part-2: #a87a06;
+    --part-3: #8a4fc7;
+    --part-4: #5c6670;
+    --part-5: #8a8178;
+    --cols: 5.5rem 5.6rem minmax(0, 1fr) 2.75rem;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121212;
+      --panel: #1c1c1b;
+      --text: #ececea;
+      --muted: #8d8d88;
+      --rule: #30302e;
+      --track: #4a4a46;
+      --accent: #ff6a2b;
+      --playhead: #ff6a2b;
+      --loop: #ececea;
+      --part-0: #7ea6f2;
+      --part-1: #5fcca3;
+      --part-2: #e0b448;
+      --part-3: #b98df0;
+      --part-4: #a3adb6;
+      --part-5: #bdb4a6;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); line-height: 1.45; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+  main, footer { max-width: 40rem; margin: 0 auto; padding: 0 1rem; }
+  main { counter-reset: block; }
+  button, input, select { font: inherit; color: inherit; }
+  h1, h2, p { margin: 0; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .masthead { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .75rem 0 .6rem; }
+  h1 { display: flex; align-items: center; gap: .5rem; font-size: .95rem; font-weight: 700; letter-spacing: .02em; }
+  h1::before { content: ""; width: .7rem; height: .7rem; border-radius: 2px; background: var(--text); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 2.25rem; padding: 0 .8rem; border: 0; border-radius: .5rem; background: var(--text); color: var(--bg); font-size: .85rem; font-weight: 700; white-space: nowrap; cursor: pointer; }
+  .btn.quiet { background: transparent; color: var(--accent); padding: 0 .4rem; }
+  .file { position: relative; overflow: hidden; }
+  .file input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+  .file:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .song-row { display: flex; align-items: center; gap: .5rem; }
+  .song-row:has(select:not([hidden])) { padding-bottom: .75rem; }
+  select { flex: 1; min-width: 0; min-height: 2.5rem; padding: 0 1.8rem 0 .75rem; border: 1px solid var(--rule); border-radius: .5rem; background-color: var(--panel); font-weight: 600; appearance: none; -webkit-appearance: none; background-repeat: no-repeat; background-image: linear-gradient(45deg, transparent 50%, var(--text) 50%), linear-gradient(135deg, var(--text) 50%, transparent 50%); background-size: .35rem .35rem; background-position: calc(100% - .9rem) 50%, calc(100% - .55rem) 50%; cursor: pointer; }
+  .note { color: var(--muted); font-size: .9rem; padding-bottom: .75rem; word-break: auto-phrase; text-wrap: pretty; }
+  .error { color: var(--accent); font-size: .9rem; padding-bottom: .75rem; }
+
+  .player { position: sticky; top: 0; z-index: 2; margin: 0 -1rem; padding: .6rem 1rem .1rem; background: var(--panel); border-top: 1px solid var(--rule); border-bottom: 1px solid var(--text); box-shadow: 0 10px 16px -12px rgb(0 0 0 / .45); }
+  #score { display: block; width: 100%; height: 9.5rem; color: var(--text); background: var(--score-bg); touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none; }
+  #score:active { cursor: grabbing; }
+  .transport { display: flex; align-items: center; gap: .6rem; margin-top: .35rem; }
+  .play, .stop { display: grid; place-items: center; flex: none; padding: 0; cursor: pointer; }
+  .play { width: 3.25rem; height: 3.25rem; border: 0; border-radius: .8rem; background: var(--text); color: var(--panel); }
+  .stop { width: 2.5rem; height: 2.5rem; border: 1px solid var(--track); border-radius: .6rem; background: transparent; }
+  .play svg { width: 1.35rem; height: 1.35rem; fill: currentColor; }
+  .stop svg { width: 1rem; height: 1rem; fill: currentColor; }
+  .play:disabled, .stop:disabled { opacity: .35; cursor: default; }
+  #play .icon-pause, #play[data-playing] .icon-play { display: none; }
+  #play[data-playing] .icon-pause { display: block; }
+  .position { flex: 1; min-width: 0; font-size: .9rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #seek { block-size: 2rem; }
+
+  .options { padding-top: 1rem; }
+  .options summary { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.25rem; padding: 0 .75rem; border: 1px solid var(--rule); border-radius: .5rem; background: var(--panel); font-size: .85rem; font-weight: 700; list-style: none; cursor: pointer; }
+  .options summary::-webkit-details-marker { display: none; }
+  .options summary::before { content: ""; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .15s; }
+  .options[open] summary::before { transform: rotate(45deg); }
+  .checks { display: grid; grid-template-columns: 1fr 1fr; column-gap: .75rem; }
+  .checks label { display: flex; align-items: center; gap: .55rem; min-height: 2.4rem; font-size: .9rem; cursor: pointer; }
+  input[type=checkbox] { flex: none; width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--text); cursor: pointer; }
+  .checks { padding-top: .35rem; }
+  .options .row { padding-bottom: .35rem; }
+  .inline-check { display: flex; align-items: center; gap: .45rem; min-height: 2.75rem; margin-left: auto; font-weight: 600; cursor: pointer; }
+
+  .block { padding: .5rem 0 .6rem; border-top: 1px solid var(--rule); }
+  .options + .block { margin-top: .6rem; }
+  h2 { display: flex; align-items: center; min-height: 1.9rem; font-size: .85rem; font-weight: 700; letter-spacing: .04em; }
+  h2::before { counter-increment: block; content: counter(block, decimal-leading-zero) "  "; font-family: var(--mono); font-size: .75rem; font-weight: 600; color: var(--muted); white-space: pre; }
+
+  .row { display: grid; grid-template-columns: var(--cols); align-items: center; column-gap: .4rem; min-height: 2.75rem; }
+  .row > .label { grid-column: 1; min-width: 0; font-size: .85rem; font-weight: 600; white-space: nowrap; }
+  .row > input[type=range] { grid-column: 2 / 4; }
+  .row > input[type=number] { grid-column: 4; }
+  .row > .span-row { grid-column: 2 / 5; display: flex; align-items: center; gap: .4rem; font-size: .9rem; }
+  .part > input[type=range] { grid-column: 3; }
+  .part-name { display: flex; align-items: center; gap: .45rem; }
+  .part-name .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dot { width: .55rem; height: .55rem; border-radius: 2px; background: var(--part-color); flex: none; }
+  .part.silent .part-name { opacity: .45; }
+  .part-toggles { grid-column: 2; display: flex; gap: .35rem; }
+  .chip { flex: 1; min-width: 0; height: 2.25rem; padding: 0; border: 1px solid var(--rule); border-radius: .4rem; background: var(--panel); color: var(--muted); font-size: .78rem; font-weight: 700; cursor: pointer; }
+  .chip[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--bg); }
+
+  input[type=range] {
+    --attr-min: 0;
+    --attr-max: 100;
+    --control-value: 50;
+    --progress: calc((var(--control-value) - var(--attr-min)) / (var(--attr-max) - var(--attr-min)) * 100%);
+    appearance: none; -webkit-appearance: none; display: block; inline-size: 100%; min-width: 0; block-size: 2rem; margin: 0; padding: 0; border: 0; background: transparent; cursor: pointer;
+  }
+  input[type=range]::-webkit-slider-runnable-track { block-size: 4px; border-radius: 999px; background: linear-gradient(to right, var(--text) var(--progress), var(--track) var(--progress)); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; box-sizing: border-box; inline-size: 1.05rem; block-size: 1.5rem; margin-block-start: calc(2px - .75rem); border: 1px solid var(--text); border-radius: .3rem; background: linear-gradient(var(--text), var(--text)) center / 2px 50% no-repeat, var(--panel); }
+  input[type=range]::-moz-range-track { block-size: 4px; border-radius: 999px; background: var(--track); }
+  input[type=range]::-moz-range-progress { block-size: 4px; border-radius: 999px; background: var(--text); }
+  input[type=range]::-moz-range-thumb { box-sizing: border-box; inline-size: 1.05rem; block-size: 1.5rem; border: 1px solid var(--text); border-radius: .3rem; background: linear-gradient(var(--text), var(--text)) center / 2px 50% no-repeat, var(--panel); }
+  input[type=number] { width: 100%; min-height: 2rem; padding: 0; text-align: center; border: 1px solid var(--rule); border-radius: .4rem; background: var(--panel); font-family: var(--mono); font-size: .85rem; font-variant-numeric: tabular-nums; }
+  .span-row input[type=number] { width: 3rem; }
+
+  footer { color: var(--muted); font-size: .75rem; padding-top: .5rem; padding-bottom: 1.5rem; border-top: 1px solid var(--rule); }
+  footer p { word-break: auto-phrase; text-wrap: pretty; }
 </style>
 </head>
 <body>
-<h1>MIDI練習プレーヤー</h1>
-<div class="score" id="scoreBox" hidden><canvas id="score" role="img" aria-label="流れる譜面"></canvas></div>
-
-<fieldset>
-  <legend>曲</legend>
-  <div class="row song">
+<main>
+  <header class="masthead">
+    <h1>MIDI練習プレーヤー</h1>
+    <label class="btn file">＋ MIDIを追加<input type="file" id="files" multiple></label>
+  </header>
+  <div class="song-row">
     <select id="song" aria-label="曲" hidden></select>
-    <button id="remove" type="button" class="small" hidden>削除</button>
+    <button id="remove" type="button" class="btn quiet" hidden>削除</button>
   </div>
-  <div class="row">
-    <label class="file">＋ MIDIを追加<input type="file" id="files" multiple></label>
-  </div>
-  <p id="empty" hidden>この端末にはまだ曲がありません。「＋ MIDIを追加」から .mid ファイルを選んでください。</p>
+  <p id="empty" class="note" hidden>この端末にはまだ曲がありません。「＋ MIDIを追加」から .mid ファイルを選んでください。</p>
   <p id="message" class="error" hidden></p>
-</fieldset>
 
-<fieldset>
-  <legend>再生</legend>
-  <div class="row">
-    <button id="play" type="button" disabled>▶ 再生</button>
-    <button id="stop" type="button" disabled>■ 停止</button>
-    <span class="position" id="position" aria-live="off">– / –</span>
-  </div>
-  <div class="row slider">
-    <label for="seek">位置</label>
-    <input type="range" id="seek" min="0" max="0" step="1" value="0">
-  </div>
-  <div class="row slider">
-    <label for="tempo">テンポ ♩=</label>
-    <input type="range" id="tempo" min="30" max="180" step="1" value="100">
-    <input type="number" id="tempoNumber" min="30" max="180" step="1" aria-label="テンポ（数値）">
-  </div>
-  <div class="row">
-    <label>開始 <input type="number" id="from" min="1" value="1"> 小節</label>
-    <label>終了 <input type="number" id="to" min="1" value="1"> 小節</label>
-  </div>
-  <div class="row">
-    <label><input type="checkbox" id="loop"> ループ</label>
-    <label><input type="checkbox" id="loopCue" checked> ループ前に合図</label>
-    <label><input type="checkbox" id="countIn" checked> カウント1小節</label>
-    <label><input type="checkbox" id="metronome"> メトロノーム</label>
-  </div>
-  <div class="row slider">
-    <label for="clickVolume">クリック音量</label>
-    <input type="range" id="clickVolume" min="0" max="100" step="1" value="60">
-    <input type="number" id="clickVolumeNumber" min="0" max="100" step="1" aria-label="クリック音量（数値）">
-  </div>
-</fieldset>
+  <div id="practice" hidden>
+    <section class="player" aria-label="再生">
+      <canvas id="score" role="img" aria-label="流れる譜面（左右にドラッグして再生位置を移動）"></canvas>
+      <div class="transport">
+        <button id="play" type="button" class="play" aria-label="再生" disabled>
+          <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
+          <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg>
+        </button>
+        <button id="stop" type="button" class="stop" aria-label="停止" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h12v12H6z"/></svg>
+        </button>
+        <span class="position" id="position">– / –</span>
+      </div>
+      <input type="range" id="seek" aria-label="再生位置" min="0" max="0" step="1" value="0">
+    </section>
+    <details class="options">
+      <summary>クリック設定</summary>
+      <div class="checks">
+        <label><input type="checkbox" id="loopCue" checked>ループ前に合図</label>
+        <label><input type="checkbox" id="countIn" checked>カウント1小節</label>
+        <label><input type="checkbox" id="metronome">メトロノーム</label>
+      </div>
+      <div class="row">
+        <label class="label" for="clickVolume">クリック音量</label>
+        <input type="range" id="clickVolume" min="0" max="100" step="1" value="60">
+        <input type="number" id="clickVolumeNumber" min="0" max="100" step="1" inputmode="numeric" aria-label="クリック音量（数値）">
+      </div>
+    </details>
 
-<fieldset id="partsBox" hidden>
-  <legend>パート</legend>
-  <div id="parts"></div>
-</fieldset>
+    <section class="block" aria-labelledby="tempoHeading">
+      <h2 id="tempoHeading">テンポ・範囲</h2>
+      <div class="row">
+        <label class="label" for="tempo">テンポ ♩=</label>
+        <input type="range" id="tempo" min="30" max="180" step="1" value="100">
+        <input type="number" id="tempoNumber" min="30" max="180" step="1" inputmode="numeric" aria-label="テンポ（数値）">
+      </div>
+      <div class="row">
+        <span class="label">範囲</span>
+        <span class="span-row"><input type="number" id="from" min="1" value="1" inputmode="numeric" aria-label="開始小節">〜<input type="number" id="to" min="1" value="1" inputmode="numeric" aria-label="終了小節">小節<label class="inline-check"><input type="checkbox" id="loop">ループ</label></span>
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="mixHeading">
+      <h2 id="mixHeading">音量</h2>
+      <div class="row">
+        <label class="label" for="masterVolume">全体</label>
+        <input type="range" id="masterVolume" min="0" max="100" step="1" value="60">
+        <input type="number" id="masterVolumeNumber" min="0" max="100" step="1" inputmode="numeric" aria-label="全体の音量（数値）">
+      </div>
+      <div id="parts"></div>
+    </section>
+  </div>
+</main>
 
 <footer>
-  <p>追加した曲は、この端末のブラウザの中にだけ保存されます。外部には送信しません。</p>
+  <p>追加した曲と設定は、この端末のブラウザの中にだけ保存されます。外部には送信しません。</p>
 </footer>
 
 <script>
 const $ = (id) => document.getElementById(id);
 const LOOKAHEAD = 0.2;
-const state = { song: null, ctx: null, master: null, clickGain: null, partGains: [], parts: [], timer: 0, mode: "stopped", position: 0, seeking: false, voices: new Set() };
+const state = { song: null, songId: null, ctx: null, limiter: null, master: null, clickGain: null, partGains: [], parts: [], timer: 0, mode: "stopped", position: 0, seeking: false, scrub: null, voices: new Set() };
 
-const PART_COLORS = ["#e63946", "#f77f00", "#2a9d4f", "#1f5fd1", "#9b5de5", "#6c757d"];
+const PART_TOKENS = 6;
 const LETTER_STEPS = [0, 2, 4, 5, 7, 9, 11];
 const SHARP_ORDER = [3, 0, 4, 1, 5, 2, 6];
 const FLAT_ORDER = [6, 2, 5, 1, 4, 0, 3];
 const VISIBLE_MEASURES = 3;
 const PLAYHEAD = 0.15;
 const SCORE_GAPS = 19.5;
+const MASTER_GAIN = 2;
+const COMMON_SETTINGS_KEY = "settings";
+const songSettingsKey = (id) => `settings:${id}`;
 
 function spell(pitch, sharps) {
   const pc = pitch % 12;
@@ -125,6 +240,8 @@ function spell(pitch, sharps) {
   if (flatLetters.includes(upper)) return result(upper, -1);
   return result(LETTER_STEPS.indexOf((pc + 11) % 12), 1);
 }
+
+const scorePxPerTick = (width) => width * (1 - PLAYHEAD) / (VISIBLE_MEASURES * state.song.measureTicks);
 
 function displayWindows(tick, aheadTicks) {
   const song = state.song;
@@ -151,12 +268,15 @@ function drawScore(tick) {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, width, height);
   if (!song) return;
-  const ink = getComputedStyle(canvas).color;
+  const style = getComputedStyle(canvas);
+  const ink = style.color;
+  const tokens = getComputedStyle(document.documentElement);
+  const token = (name) => tokens.getPropertyValue(name).trim();
   const gap = height / SCORE_GAPS;
   const half = gap / 2;
   const trebleTop = gap * 3.5;
   const bassTop = trebleTop + gap * 8;
-  const pxPerTick = width * (1 - PLAYHEAD) / (VISIBLE_MEASURES * song.measureTicks);
+  const pxPerTick = scorePxPerTick(width);
   const playheadX = width * PLAYHEAD;
   const xOf = (t) => playheadX + (t - tick) * pxPerTick;
   const line = (x1, y1, x2, y2) => { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
@@ -181,24 +301,26 @@ function drawScore(tick) {
       if (x >= 0 && x <= width) {
         g.save();
         g.globalAlpha = 0.9;
-        g.strokeStyle = g.fillStyle = "#9b5de5";
-        g.lineWidth = 3;
+        g.strokeStyle = g.fillStyle = token("--loop");
+        g.lineWidth = 2;
+        g.setLineDash([5, 4]);
         line(x, trebleTop - gap, x, bassTop + gap * 5);
         g.font = `bold ${gap * 1.4}px system-ui, sans-serif`;
-        g.fillText(`↺${w.from / song.measureTicks + 1}`, x + 4, bassTop + gap * 6.2);
+        g.fillText(`↺${w.from / song.measureTicks + 1}`, x + 7, bassTop + gap * 6.2);
         g.restore();
       }
     }
   }
 
   g.globalAlpha = 0.9;
-  g.strokeStyle = "#e63946";
+  g.strokeStyle = token("--playhead");
   g.lineWidth = 2;
   line(playheadX, gap, playheadX, height - gap);
 
   const accidentals = [];
   song.tracks.forEach((track, i) => {
     const audible = partLevel(i) > 0;
+    const colors = { ink, part: token(`--part-${i % PART_TOKENS}`) };
     for (const w of windows) {
       for (const note of track.notes) {
         if (note.start < w.from) continue;
@@ -209,7 +331,7 @@ function drawScore(tick) {
         const x2 = xOf(end);
         if (x2 < 0) continue;
         if (x1 > width) break;
-        const accidental = drawNote(g, track, i, note, x1, x2, start <= tick && tick < end, audible);
+        const accidental = drawNote(g, track, i, note, x1, x2, start <= tick && tick < end, audible, colors);
         if (accidental) accidentals.push(accidental);
       }
     }
@@ -218,7 +340,7 @@ function drawScore(tick) {
   g.font = `bold ${gap * 1.9}px system-ui, sans-serif`;
   g.textAlign = "right";
   g.lineWidth = 3;
-  g.strokeStyle = getComputedStyle(canvas.parentElement).backgroundColor;
+  g.strokeStyle = style.backgroundColor;
   for (const a of accidentals) {
     g.globalAlpha = a.alpha;
     g.strokeText(a.glyph, a.x, a.y);
@@ -229,9 +351,8 @@ function drawScore(tick) {
   g.globalAlpha = 1;
 }
 
-function drawNote(g, track, i, note, x1, x2, sounding, audible) {
+function drawNote(g, track, i, note, x1, x2, sounding, audible, colors) {
   const canvas = $("score");
-  const ink = getComputedStyle(canvas).color;
   const gap = canvas.clientHeight / SCORE_GAPS;
   const half = gap / 2;
   const trebleTop = gap * 3.5;
@@ -243,7 +364,7 @@ function drawNote(g, track, i, note, x1, x2, sounding, audible) {
   const hx = x1 + rx + 1 + i * 2.5;
   const line = (xa, ya, xb, yb) => { g.beginPath(); g.moveTo(xa, ya); g.lineTo(xb, yb); g.stroke(); };
   g.globalAlpha = audible ? 0.9 : 0.18;
-  g.strokeStyle = ink;
+  g.strokeStyle = colors.ink;
   g.lineWidth = 1;
   const ledgers = [];
   if (track.treble) {
@@ -254,7 +375,7 @@ function drawNote(g, track, i, note, x1, x2, sounding, audible) {
     for (let k = 16; k >= note.step; k -= 2) ledgers.push(k);
   }
   for (const k of ledgers) line(hx - rx * 1.6, staffY(k), hx + rx * 1.6, staffY(k));
-  g.fillStyle = track.color;
+  g.fillStyle = colors.part;
   g.globalAlpha = audible ? (sounding ? 0.6 : 0.38) : 0.08;
   g.fillRect(x1 + 1, y - ry * 0.7, Math.max(0, x2 - x1 - 3), ry * 1.4);
   g.globalAlpha = audible ? 1 : 0.25;
@@ -328,7 +449,6 @@ function parseMidi(buffer) {
   for (const [i, track] of song.tracks.entries()) {
     const mean = track.notes.reduce((sum, n) => sum + n.pitch, 0) / track.notes.length;
     track.treble = mean >= 60;
-    track.color = PART_COLORS[i % PART_COLORS.length];
     for (const note of track.notes) Object.assign(note, spell(note.pitch, song.keySharps));
   }
   return song;
@@ -339,15 +459,23 @@ function showError(error) {
   $("message").hidden = false;
 }
 
+function setRange(range, value) {
+  if (value !== undefined) range.value = value;
+  range.style.setProperty("--attr-min", range.min || 0);
+  range.style.setProperty("--attr-max", range.max || 100);
+  range.style.setProperty("--control-value", range.value);
+}
+
 function pairRange(range, number, onChange) {
   const apply = (value) => {
-    range.value = value;
+    setRange(range, value);
     number.value = range.value;
     onChange(Number(range.value));
   };
   range.addEventListener("input", () => apply(range.value));
   number.addEventListener("change", () => apply(number.value === "" ? range.value : number.value));
   number.value = range.value;
+  setRange(range);
 }
 
 const database = new Promise((resolve, reject) => {
@@ -366,6 +494,38 @@ async function songStore(mode, action) {
   });
 }
 
+function readSettings(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key)) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function saveSettings() {
+  localStorage.setItem(COMMON_SETTINGS_KEY, JSON.stringify({
+    masterVolume: Number($("masterVolume").value),
+    clickVolume: Number($("clickVolume").value),
+    loopCue: $("loopCue").checked,
+    countIn: $("countIn").checked,
+    metronome: $("metronome").checked,
+  }));
+  if (state.songId === null) return;
+  localStorage.setItem(songSettingsKey(state.songId), JSON.stringify({
+    tempo: tempo(),
+    from: Number($("from").value),
+    to: Number($("to").value),
+    loop: $("loop").checked,
+    parts: state.parts,
+  }));
+}
+
+function restoreCommonSettings() {
+  const saved = readSettings(COMMON_SETTINGS_KEY);
+  for (const id of ["masterVolume", "clickVolume"]) if (typeof saved[id] === "number") $(id).value = saved[id];
+  for (const id of ["loopCue", "countIn", "metronome"]) if (typeof saved[id] === "boolean") $(id).checked = saved[id];
+}
+
 async function refreshSongList(selectId) {
   const songs = await songStore("readonly", (store) => store.getAll());
   songs.sort((a, b) => a.name.localeCompare(b.name, "ja"));
@@ -373,8 +533,7 @@ async function refreshSongList(selectId) {
   $("song").hidden = songs.length === 0;
   $("remove").hidden = songs.length === 0;
   $("empty").hidden = songs.length > 0;
-  $("scoreBox").hidden = songs.length === 0;
-  $("partsBox").hidden = songs.length === 0;
+  $("practice").hidden = songs.length === 0;
   if (!songs.length) { clearSong(); return; }
   const preferred = selectId ?? Number(localStorage.getItem("lastSong"));
   const chosen = songs.find((song) => song.id === preferred) ?? songs[0];
@@ -409,11 +568,13 @@ async function removeSong() {
   if (!confirm(`「${name}」をこの端末から削除しますか？`)) return;
   await songStore("readwrite", (store) => store.delete(id));
   localStorage.removeItem("lastSong");
+  localStorage.removeItem(songSettingsKey(id));
   await refreshSongList();
 }
 
 function clearSong() {
   state.song = null;
+  state.songId = null;
   stop();
   $("parts").replaceChildren();
   $("play").disabled = true;
@@ -425,41 +586,56 @@ function showSong(record) {
   stop();
   $("message").hidden = true;
   const song = parseMidi(record.data);
+  const saved = readSettings(songSettingsKey(record.id));
   state.song = song;
+  state.songId = record.id;
   localStorage.setItem("lastSong", record.id);
-  $("tempo").value = Math.round(song.bpm);
+  setRange($("tempo"), saved.tempo ?? Math.round(song.bpm));
   $("tempoNumber").value = $("tempo").value;
   for (const id of ["from", "to"]) $(id).max = song.measures;
-  $("from").value = 1;
-  $("to").value = song.measures;
-  renderParts(song);
+  $("from").value = saved.from ?? 1;
+  $("to").value = saved.to ?? song.measures;
+  $("loop").checked = saved.loop ?? false;
+  renderParts(song, saved.parts ?? []);
+  applyGains();
   state.position = 0;
   updateSeekBounds();
   renderTransport();
   $("play").disabled = false;
 }
 
-function renderParts(song) {
-  state.parts = song.tracks.map(() => ({ volume: 0.8, mute: false, solo: false }));
+function renderParts(song, saved) {
+  state.parts = song.tracks.map((_, i) => ({ volume: 0.8, mute: false, solo: false, ...saved[i] }));
   $("parts").replaceChildren(...song.tracks.map((track, i) => {
     const row = document.createElement("div");
-    row.className = "part";
+    row.className = "row part";
+    row.style.setProperty("--part-color", `var(--part-${i % PART_TOKENS})`);
     row.innerHTML = `
-      <span></span>
-      <input type="range" min="0" max="100" step="1" value="80">
-      <input type="number" min="0" max="100" step="1">
-      <label><input type="checkbox" data-kind="mute"> ミュート</label>
-      <label><input type="checkbox" data-kind="solo"> ソロ</label>`;
-    row.querySelector("span").textContent = track.name;
-    row.querySelector("span").style.setProperty("--part-color", track.color);
+      <span class="label part-name"><span class="dot"></span><span class="name"></span></span>
+      <span class="part-toggles">
+        <button type="button" class="chip" data-kind="mute">消音</button>
+        <button type="button" class="chip" data-kind="solo">ソロ</button>
+      </span>
+      <input type="range" min="0" max="100" step="1">
+      <input type="number" min="0" max="100" step="1" inputmode="numeric">`;
+    row.querySelector(".name").textContent = track.name;
+    row.querySelector(".part-name").title = track.name;
     const range = row.querySelector("input[type=range]");
     const number = row.querySelector("input[type=number]");
+    range.value = Math.round(state.parts[i].volume * 100);
     range.setAttribute("aria-label", `${track.name} 音量`);
     number.setAttribute("aria-label", `${track.name} 音量（数値）`);
     pairRange(range, number, (value) => { state.parts[i].volume = value / 100; applyGains(); });
-    for (const box of row.querySelectorAll("input[type=checkbox]")) {
-      box.setAttribute("aria-label", `${track.name} ${box.parentElement.textContent.trim()}`);
-      box.addEventListener("change", () => { state.parts[i][box.dataset.kind] = box.checked; applyGains(); });
+    for (const chip of row.querySelectorAll(".chip")) {
+      chip.setAttribute("aria-label", `${track.name} ${chip.textContent}`);
+      chip.setAttribute("aria-pressed", String(Boolean(state.parts[i][chip.dataset.kind])));
+      chip.addEventListener("click", () => {
+        const on = chip.getAttribute("aria-pressed") !== "true";
+        chip.setAttribute("aria-pressed", String(on));
+        state.parts[i][chip.dataset.kind] = on;
+        applyGains();
+        saveSettings();
+      });
     }
     return row;
   }));
@@ -473,6 +649,7 @@ function partLevel(i) {
 }
 
 function applyGains() {
+  [...$("parts").children].forEach((row, i) => row.classList.toggle("silent", partLevel(i) === 0));
   if (state.mode !== "playing" && state.song) drawScore(state.position);
   if (!state.ctx) return;
   state.partGains.forEach((gain, i) => gain.gain.setTargetAtTime(partLevel(i), state.ctx.currentTime, 0.02));
@@ -482,13 +659,20 @@ function ensureAudio() {
   if (state.ctx) return;
   if (navigator.audioSession) navigator.audioSession.type = "playback";
   state.ctx = new AudioContext();
-  state.master = new GainNode(state.ctx, { gain: 0.6 });
-  state.master.connect(state.ctx.destination);
+  state.limiter = new DynamicsCompressorNode(state.ctx, { threshold: -6, knee: 0, ratio: 20, attack: 0.002, release: 0.1 });
+  state.limiter.connect(state.ctx.destination);
+  state.master = new GainNode(state.ctx, { gain: masterLevel() });
+  state.master.connect(state.limiter);
   state.clickGain = new GainNode(state.ctx, { gain: clickLevel() });
   state.clickGain.connect(state.master);
 }
 
+const masterLevel = () => Number($("masterVolume").value) / 100 * MASTER_GAIN;
 const clickLevel = () => Number($("clickVolume").value) / 100;
+
+function applyMasterVolume() {
+  if (state.master) state.master.gain.setTargetAtTime(masterLevel(), state.ctx.currentTime, 0.02);
+}
 
 function applyClickVolume() {
   if (state.clickGain) state.clickGain.gain.setTargetAtTime(clickLevel(), state.ctx.currentTime, 0.02);
@@ -570,7 +754,7 @@ function currentTick() {
   const now = state.ctx.currentTime;
   while (s.segments.length > 1 && s.segments[1].time <= now) s.segments.shift();
   const segment = s.segments[0];
-  return segment.tick + (now - segment.time) * segment.tps;
+  return segment.tick + Math.max(0, now - segment.time) * segment.tps;
 }
 
 function selectedRange() {
@@ -588,7 +772,7 @@ function updateSeekBounds() {
   state.position = Math.min(Math.max(state.position, fromTick), toTick - song.beatTicks);
   $("seek").min = fromTick / song.beatTicks;
   $("seek").max = toTick / song.beatTicks - 1;
-  $("seek").value = state.position / song.beatTicks;
+  setRange($("seek"), state.position / song.beatTicks);
 }
 
 function showPosition(tick) {
@@ -607,7 +791,9 @@ function showPosition(tick) {
 }
 
 function renderTransport() {
-  $("play").textContent = state.mode === "playing" ? "❚❚ 一時停止" : "▶ 再生";
+  const playing = state.mode === "playing";
+  $("play").toggleAttribute("data-playing", playing);
+  $("play").setAttribute("aria-label", playing ? "一時停止" : "再生");
   $("stop").disabled = state.mode === "stopped";
   if (state.mode !== "playing") { showPosition(state.position); drawScore(state.position); }
 }
@@ -619,7 +805,7 @@ function animate() {
   const tick = Math.min(now, state.run.toTick - 1);
   if (!state.seeking) {
     showPosition(tick);
-    if (tick >= state.run.countInEnd) $("seek").value = Math.floor(tick / state.song.beatTicks);
+    if (tick >= state.run.countInEnd) setRange($("seek"), Math.floor(tick / state.song.beatTicks));
     drawScore(now);
   }
   requestAnimationFrame(animate);
@@ -666,7 +852,7 @@ function pause() {
   state.position = playingTick();
   silence();
   state.mode = "paused";
-  $("seek").value = state.position / state.song.beatTicks;
+  setRange($("seek"), state.position / state.song.beatTicks);
   renderTransport();
 }
 
@@ -697,6 +883,50 @@ function seekTo() {
 
 const tempo = () => Number($("tempo").value);
 
+function scrubBounds() {
+  const { fromTick, toTick } = selectedRange();
+  return [fromTick, toTick - state.song.beatTicks];
+}
+
+function startScrub(e) {
+  if (!state.song || e.button > 0) return;
+  state.scrub = { pointer: e.pointerId, x: e.clientX, active: false, resume: false, origin: 0, tick: null };
+  $("score").setPointerCapture(e.pointerId);
+}
+
+function moveScrub(e) {
+  const scrub = state.scrub;
+  if (!scrub || scrub.pointer !== e.pointerId) return;
+  if (!scrub.active) {
+    if (Math.abs(e.clientX - scrub.x) < 6) return;
+    scrub.active = true;
+    scrub.resume = state.mode === "playing";
+    if (scrub.resume) pause();
+    scrub.origin = state.position;
+    scrub.x = e.clientX;
+    return;
+  }
+  const [min, max] = scrubBounds();
+  scrub.tick = Math.min(Math.max(scrub.origin - (e.clientX - scrub.x) / scorePxPerTick($("score").clientWidth), min), max);
+  setRange($("seek"), Math.round(scrub.tick / state.song.beatTicks));
+  showPosition(scrub.tick);
+  drawScore(scrub.tick);
+}
+
+function endScrub(e) {
+  const scrub = state.scrub;
+  if (!scrub || scrub.pointer !== e.pointerId) return;
+  state.scrub = null;
+  if (!scrub.active) return;
+  const [min, max] = scrubBounds();
+  const beat = state.song.beatTicks;
+  const tick = scrub.tick === null ? state.position : Math.min(Math.max(Math.round(scrub.tick / beat) * beat, min), max);
+  if (scrub.resume) { start(tick, false).catch(showError); return; }
+  state.position = tick;
+  setRange($("seek"), tick / beat);
+  renderTransport();
+}
+
 function changeTempo() {
   if (state.mode !== "playing" || state.run.stopAt !== undefined) return;
   const s = state.run;
@@ -716,23 +946,31 @@ $("seek").addEventListener("pointerup", () => { state.seeking = false; });
 $("seek").addEventListener("pointercancel", () => { state.seeking = false; });
 $("seek").addEventListener("input", () => {
   if (!state.song) return;
+  setRange($("seek"));
   const tick = Number($("seek").value) * state.song.beatTicks;
   if (state.mode !== "playing") showPosition(tick);
   drawScore(tick);
 });
+$("score").addEventListener("pointerdown", startScrub);
+$("score").addEventListener("pointermove", moveScrub);
+$("score").addEventListener("pointerup", endScrub);
+$("score").addEventListener("pointercancel", endScrub);
 new ResizeObserver(() => { if (state.mode !== "playing" && state.song) drawScore(state.position); }).observe($("score"));
 $("seek").addEventListener("change", seekTo);
 for (const id of ["from", "to"]) $(id).addEventListener("change", changeRange);
 $("loop").addEventListener("change", () => { if (state.mode !== "playing" && state.song) drawScore(state.position); });
+restoreCommonSettings();
 pairRange($("tempo"), $("tempoNumber"), changeTempo);
 pairRange($("clickVolume"), $("clickVolumeNumber"), applyClickVolume);
+pairRange($("masterVolume"), $("masterVolumeNumber"), applyMasterVolume);
 $("song").addEventListener("change", (e) => selectSong(Number(e.target.value)).catch(showError));
 $("files").addEventListener("change", (e) => {
   addFiles([...e.target.files]).catch(showError).finally(() => { e.target.value = ""; });
 });
 $("remove").addEventListener("click", () => removeSong().catch(showError));
+$("practice").addEventListener("change", saveSettings);
 document.addEventListener("keydown", (e) => {
-  if (e.code !== "Space" || e.target.matches("input, select, button")) return;
+  if (e.code !== "Space" || e.target.matches("input, select, button, summary")) return;
   e.preventDefault();
   $("play").click();
 });
