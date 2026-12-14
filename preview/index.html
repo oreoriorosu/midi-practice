@@ -7,72 +7,6 @@
 <title>MIDI練習プレーヤー</title>
 <link rel="icon" href="data:,">
 <style>
-  * { box-sizing: border-box; }
-  [hidden] { display: none !important; }
-  body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); line-height: 1.5; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
-  main, footer { max-width: 40rem; margin: 0 auto; padding: 0 1.25rem; }
-  button, input, select { font: inherit; color: inherit; }
-  h1, h2 { margin: 0; }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-  .block { padding: 1rem 0 1.25rem; border-top: 1px solid var(--rule); }
-  .block-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.5rem; margin-bottom: .5rem; }
-  .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 2.5rem; padding: 0 .9rem; cursor: pointer; white-space: nowrap; }
-  .file { position: relative; overflow: hidden; }
-  .file input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-  .file:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .song-row { display: flex; align-items: center; gap: .75rem; }
-  select { flex: 1; min-width: 0; min-height: 2.75rem; appearance: none; -webkit-appearance: none; background-repeat: no-repeat; background-image: linear-gradient(45deg, transparent 50%, var(--text) 50%), linear-gradient(135deg, var(--text) 50%, transparent 50%); background-size: .35rem .35rem; background-position: calc(100% - .9rem) 50%, calc(100% - .55rem) 50%; cursor: pointer; }
-  .note { color: var(--muted); font-size: .9rem; margin: .5rem 0 0; }
-  .note, footer p { word-break: auto-phrase; text-wrap: pretty; }
-  .error { color: var(--accent); font-size: .9rem; margin: .5rem 0 0; }
-
-  .player { position: sticky; top: 0; z-index: 2; margin: 0 -1.25rem; padding: .75rem 1.25rem .25rem; background: var(--bg); border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
-  .player + .block { border-top: 0; }
-  #score { display: block; width: 100%; height: 9.5rem; color: var(--text); background: var(--score-bg); }
-  .transport { display: flex; align-items: center; gap: .75rem; margin-top: .6rem; }
-  .play, .stop { display: grid; place-items: center; flex: none; padding: 0; cursor: pointer; }
-  .play { width: 3.5rem; height: 3.5rem; }
-  .stop { width: 2.75rem; height: 2.75rem; }
-  .play svg { width: 1.45rem; height: 1.45rem; fill: currentColor; }
-  .stop svg { width: 1.05rem; height: 1.05rem; fill: currentColor; }
-  .play:disabled, .stop:disabled { opacity: .35; cursor: default; }
-  #play .icon-pause, #play[data-playing] .icon-play { display: none; }
-  #play[data-playing] .icon-pause { display: block; }
-  .position { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
-
-  input[type=range] {
-    --attr-min: 0;
-    --attr-max: 100;
-    --control-value: 50;
-    --progress: calc((var(--control-value) - var(--attr-min)) / (var(--attr-max) - var(--attr-min)) * 100%);
-    appearance: none; -webkit-appearance: none; display: block; inline-size: 100%; block-size: 2.25rem; margin: 0; padding: 0; border: 0; background: transparent; cursor: pointer;
-  }
-  input[type=range]::-webkit-slider-runnable-track { block-size: var(--track-h); border-radius: 999px; background: linear-gradient(to right, var(--fill) var(--progress), var(--track) var(--progress)); }
-  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; box-sizing: border-box; inline-size: var(--thumb-w); block-size: var(--thumb-h); margin-block-start: calc((var(--track-h) - var(--thumb-h)) / 2); border: var(--thumb-border); border-radius: var(--thumb-radius); background: var(--thumb-bg); }
-  input[type=range]::-moz-range-track { block-size: var(--track-h); border-radius: 999px; background: var(--track); }
-  input[type=range]::-moz-range-progress { block-size: var(--track-h); border-radius: 999px; background: var(--fill); }
-  input[type=range]::-moz-range-thumb { box-sizing: border-box; inline-size: var(--thumb-w); block-size: var(--thumb-h); border: var(--thumb-border); border-radius: var(--thumb-radius); background: var(--thumb-bg); }
-  input[type=number] { width: 3.75rem; min-height: 2.25rem; padding: 0 .25rem; text-align: center; font-variant-numeric: tabular-nums; }
-
-  .field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .3rem .75rem; padding: .4rem 0; }
-  .field > label, .field > .label { grid-column: 1 / -1; grid-row: 1; justify-self: start; }
-  .field > .aside { grid-column: 1 / -1; grid-row: 1; justify-self: end; }
-  .field > input[type=range] { grid-column: 1; grid-row: 2; }
-  .field > input[type=number] { grid-column: 2; grid-row: 2; }
-  .span-row { display: inline-flex; align-items: center; gap: .4rem; }
-
-  .toggles { list-style: none; margin: .5rem 0; padding: 0; }
-  .toggles label { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.9rem; cursor: pointer; }
-  .switch { appearance: none; -webkit-appearance: none; margin: 0; flex: none; cursor: pointer; }
-
-  .part-name { display: flex; align-items: center; gap: .55rem; min-width: 0; }
-  .part-toggles { display: flex; gap: .4rem; }
-  .part.silent .part-name { opacity: .45; }
-  .chip { min-width: 3.75rem; min-height: 2.1rem; padding: 0 .75rem; font-size: .8rem; font-weight: 600; cursor: pointer; }
-
-  footer { color: var(--muted); font-size: .8rem; padding-top: .5rem; padding-bottom: 2rem; border-top: 1px solid var(--rule); }
-
   :root {
     color-scheme: light dark;
     --sans: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
@@ -94,6 +28,7 @@
     --part-3: #8a4fc7;
     --part-4: #5c6670;
     --part-5: #8a8178;
+    --cols: 5.5rem 5.6rem minmax(0, 1fr) 2.75rem;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -114,54 +49,110 @@
       --part-5: #bdb4a6;
     }
   }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); line-height: 1.45; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+  main, footer { max-width: 40rem; margin: 0 auto; padding: 0 1rem; }
   main { counter-reset: block; }
-  .masthead { padding: 1.4rem 0 .9rem; }
-  h1 { display: flex; align-items: center; gap: .55rem; font-size: 1rem; font-weight: 700; letter-spacing: .02em; }
-  h1::before { content: ""; width: .75rem; height: .75rem; border-radius: 2px; background: var(--text); }
-  h2 { font-size: .95rem; font-weight: 700; letter-spacing: .04em; }
-  h2::before { counter-increment: block; content: counter(block, decimal-leading-zero) "  "; font-family: var(--mono); font-size: .8rem; font-weight: 600; color: var(--muted); white-space: pre; }
-  .btn { border: 0; border-radius: .5rem; background: var(--text); color: var(--bg); font-size: .85rem; font-weight: 700; }
-  .btn.quiet { background: transparent; color: var(--accent); padding: 0 .5rem; }
-  select { padding: 0 1.8rem 0 .75rem; border: 1px solid var(--rule); border-radius: .5rem; background-color: var(--panel); font-weight: 600; }
-  input[type=number] { border: 1px solid var(--rule); border-radius: .4rem; background: var(--panel); font-family: var(--mono); font-size: .9rem; }
-  input[type=range] { --track-h: 4px; --fill: var(--text); --thumb-w: 1.15rem; --thumb-h: 1.65rem; --thumb-radius: .3rem; --thumb-border: 1px solid var(--text); --thumb-bg: linear-gradient(var(--text), var(--text)) center / 2px 50% no-repeat, var(--panel); }
-  .player { background: var(--panel); border-bottom-color: var(--text); box-shadow: 0 10px 16px -12px rgb(0 0 0 / .45); }
-  .play { border: 0; border-radius: .9rem; background: var(--text); color: var(--panel); }
-  .stop { border: 1px solid var(--track); border-radius: .7rem; background: transparent; }
-  .position { font-weight: 600; }
-  .field > label, .field > .label { font-weight: 600; font-size: .9rem; }
-  .toggles { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
-  .toggles label { padding: 0 .4rem 0 .75rem; border: 1px solid var(--rule); border-radius: .6rem; background: var(--panel); font-size: .9rem; font-weight: 600; }
-  .switch { inline-size: 1.6rem; block-size: 1.6rem; border-radius: 50%; background: radial-gradient(circle, var(--track) 0 .3rem, transparent .34rem); }
-  .switch:checked { background: radial-gradient(circle, var(--accent) 0 .3rem, color-mix(in srgb, var(--accent) 40%, transparent) .38rem, transparent .75rem); }
-  .dot { width: .6rem; height: .6rem; border-radius: 2px; background: var(--part-color); flex: none; }
-  .part-name { font-weight: 600; }
-  .chip { border: 1px solid var(--rule); border-radius: .4rem; background: var(--panel); color: var(--muted); }
+  button, input, select { font: inherit; color: inherit; }
+  h1, h2, p { margin: 0; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .masthead { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .75rem 0 .6rem; }
+  h1 { display: flex; align-items: center; gap: .5rem; font-size: .95rem; font-weight: 700; letter-spacing: .02em; }
+  h1::before { content: ""; width: .7rem; height: .7rem; border-radius: 2px; background: var(--text); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 2.25rem; padding: 0 .8rem; border: 0; border-radius: .5rem; background: var(--text); color: var(--bg); font-size: .85rem; font-weight: 700; white-space: nowrap; cursor: pointer; }
+  .btn.quiet { background: transparent; color: var(--accent); padding: 0 .4rem; }
+  .file { position: relative; overflow: hidden; }
+  .file input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+  .file:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .song-row { display: flex; align-items: center; gap: .5rem; }
+  .song-row:has(select:not([hidden])) { padding-bottom: .75rem; }
+  select { flex: 1; min-width: 0; min-height: 2.5rem; padding: 0 1.8rem 0 .75rem; border: 1px solid var(--rule); border-radius: .5rem; background-color: var(--panel); font-weight: 600; appearance: none; -webkit-appearance: none; background-repeat: no-repeat; background-image: linear-gradient(45deg, transparent 50%, var(--text) 50%), linear-gradient(135deg, var(--text) 50%, transparent 50%); background-size: .35rem .35rem; background-position: calc(100% - .9rem) 50%, calc(100% - .55rem) 50%; cursor: pointer; }
+  .note { color: var(--muted); font-size: .9rem; padding-bottom: .75rem; word-break: auto-phrase; text-wrap: pretty; }
+  .error { color: var(--accent); font-size: .9rem; padding-bottom: .75rem; }
+
+  .player { position: sticky; top: 0; z-index: 2; margin: 0 -1rem; padding: .6rem 1rem .1rem; background: var(--panel); border-top: 1px solid var(--rule); border-bottom: 1px solid var(--text); box-shadow: 0 10px 16px -12px rgb(0 0 0 / .45); }
+  #score { display: block; width: 100%; height: 9.5rem; color: var(--text); background: var(--score-bg); touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none; }
+  #score:active { cursor: grabbing; }
+  .transport { display: flex; align-items: center; gap: .6rem; margin-top: .35rem; }
+  .play, .stop { display: grid; place-items: center; flex: none; padding: 0; cursor: pointer; }
+  .play { width: 3.25rem; height: 3.25rem; border: 0; border-radius: .8rem; background: var(--text); color: var(--panel); }
+  .stop { width: 2.5rem; height: 2.5rem; border: 1px solid var(--track); border-radius: .6rem; background: transparent; }
+  .play svg { width: 1.35rem; height: 1.35rem; fill: currentColor; }
+  .stop svg { width: 1rem; height: 1rem; fill: currentColor; }
+  .play:disabled, .stop:disabled { opacity: .35; cursor: default; }
+  #play .icon-pause, #play[data-playing] .icon-play { display: none; }
+  #play[data-playing] .icon-pause { display: block; }
+  .position { flex: 1; min-width: 0; font-size: .9rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #seek { block-size: 2rem; }
+
+  .options { padding-top: 1rem; }
+  .options summary { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.25rem; padding: 0 .75rem; border: 1px solid var(--rule); border-radius: .5rem; background: var(--panel); font-size: .85rem; font-weight: 700; list-style: none; cursor: pointer; }
+  .options summary::-webkit-details-marker { display: none; }
+  .options summary::before { content: ""; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .15s; }
+  .options[open] summary::before { transform: rotate(45deg); }
+  .options:has(#loop:checked) summary::after { content: "ループ ON"; padding: 0 .4rem; border-radius: .3rem; background: var(--accent); color: var(--on-accent); font-size: .72rem; font-weight: 700; line-height: 1.5; }
+  .checks { display: grid; grid-template-columns: 1fr 1fr; column-gap: .75rem; }
+  .checks label { display: flex; align-items: center; gap: .55rem; min-height: 2.4rem; font-size: .9rem; cursor: pointer; }
+  input[type=checkbox] { flex: none; width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--text); cursor: pointer; }
+  .checks { padding-top: .35rem; }
+  .options .row { padding-bottom: .35rem; }
+
+  .block { padding: .5rem 0 .6rem; border-top: 1px solid var(--rule); }
+  .options + .block { margin-top: .6rem; }
+  h2 { display: flex; align-items: center; min-height: 1.9rem; font-size: .85rem; font-weight: 700; letter-spacing: .04em; }
+  h2::before { counter-increment: block; content: counter(block, decimal-leading-zero) "  "; font-family: var(--mono); font-size: .75rem; font-weight: 600; color: var(--muted); white-space: pre; }
+
+  .row { display: grid; grid-template-columns: var(--cols); align-items: center; column-gap: .4rem; min-height: 2.75rem; }
+  .row > .label { grid-column: 1; min-width: 0; font-size: .85rem; font-weight: 600; white-space: nowrap; }
+  .row > input[type=range] { grid-column: 2 / 4; }
+  .row > input[type=number] { grid-column: 4; }
+  .row > .span-row { grid-column: 2 / 5; display: flex; align-items: center; gap: .4rem; font-size: .9rem; }
+  .part > input[type=range] { grid-column: 3; }
+  .part-name { display: flex; align-items: center; gap: .45rem; }
+  .part-name .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dot { width: .55rem; height: .55rem; border-radius: 2px; background: var(--part-color); flex: none; }
+  .part.silent .part-name { opacity: .45; }
+  .part-toggles { grid-column: 2; display: flex; gap: .35rem; }
+  .chip { flex: 1; min-width: 0; height: 2.25rem; padding: 0; border: 1px solid var(--rule); border-radius: .4rem; background: var(--panel); color: var(--muted); font-size: .78rem; font-weight: 700; cursor: pointer; }
   .chip[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--bg); }
+
+  input[type=range] {
+    --attr-min: 0;
+    --attr-max: 100;
+    --control-value: 50;
+    --progress: calc((var(--control-value) - var(--attr-min)) / (var(--attr-max) - var(--attr-min)) * 100%);
+    appearance: none; -webkit-appearance: none; display: block; inline-size: 100%; min-width: 0; block-size: 2rem; margin: 0; padding: 0; border: 0; background: transparent; cursor: pointer;
+  }
+  input[type=range]::-webkit-slider-runnable-track { block-size: 4px; border-radius: 999px; background: linear-gradient(to right, var(--text) var(--progress), var(--track) var(--progress)); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; box-sizing: border-box; inline-size: 1.05rem; block-size: 1.5rem; margin-block-start: calc(2px - .75rem); border: 1px solid var(--text); border-radius: .3rem; background: linear-gradient(var(--text), var(--text)) center / 2px 50% no-repeat, var(--panel); }
+  input[type=range]::-moz-range-track { block-size: 4px; border-radius: 999px; background: var(--track); }
+  input[type=range]::-moz-range-progress { block-size: 4px; border-radius: 999px; background: var(--text); }
+  input[type=range]::-moz-range-thumb { box-sizing: border-box; inline-size: 1.05rem; block-size: 1.5rem; border: 1px solid var(--text); border-radius: .3rem; background: linear-gradient(var(--text), var(--text)) center / 2px 50% no-repeat, var(--panel); }
+  input[type=number] { width: 100%; min-height: 2rem; padding: 0; text-align: center; border: 1px solid var(--rule); border-radius: .4rem; background: var(--panel); font-family: var(--mono); font-size: .85rem; font-variant-numeric: tabular-nums; }
+  .span-row input[type=number] { width: 3rem; }
+
+  footer { color: var(--muted); font-size: .75rem; padding-top: .5rem; padding-bottom: 1.5rem; border-top: 1px solid var(--rule); }
+  footer p { word-break: auto-phrase; text-wrap: pretty; }
 </style>
 </head>
 <body>
 <main>
   <header class="masthead">
     <h1>MIDI練習プレーヤー</h1>
+    <label class="btn file">＋ MIDIを追加<input type="file" id="files" multiple></label>
   </header>
-
-  <section class="block" aria-labelledby="songHeading">
-    <div class="block-head">
-      <h2 id="songHeading">曲</h2>
-      <label class="btn file">＋ MIDIを追加<input type="file" id="files" multiple></label>
-    </div>
-    <div class="song-row">
-      <select id="song" aria-label="曲" hidden></select>
-      <button id="remove" type="button" class="btn quiet danger" hidden>削除</button>
-    </div>
-    <p id="empty" class="note" hidden>この端末にはまだ曲がありません。「＋ MIDIを追加」から .mid ファイルを選んでください。</p>
-    <p id="message" class="error" hidden></p>
-  </section>
+  <div class="song-row">
+    <select id="song" aria-label="曲" hidden></select>
+    <button id="remove" type="button" class="btn quiet" hidden>削除</button>
+  </div>
+  <p id="empty" class="note" hidden>この端末にはまだ曲がありません。「＋ MIDIを追加」から .mid ファイルを選んでください。</p>
+  <p id="message" class="error" hidden></p>
 
   <div id="practice" hidden>
     <section class="player" aria-label="再生">
-      <canvas id="score" role="img" aria-label="流れる譜面"></canvas>
+      <canvas id="score" role="img" aria-label="流れる譜面（左右にドラッグして再生位置を移動）"></canvas>
       <div class="transport">
         <button id="play" type="button" class="play" aria-label="再生" disabled>
           <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
@@ -174,51 +165,54 @@
       </div>
       <input type="range" id="seek" aria-label="再生位置" min="0" max="0" step="1" value="0">
     </section>
+    <details class="options">
+      <summary>ループ・クリック</summary>
+      <div class="checks">
+        <label><input type="checkbox" id="loop">ループ</label>
+        <label><input type="checkbox" id="loopCue" checked>ループ前に合図</label>
+        <label><input type="checkbox" id="countIn" checked>カウント1小節</label>
+        <label><input type="checkbox" id="metronome">メトロノーム</label>
+      </div>
+      <div class="row">
+        <label class="label" for="clickVolume">クリック音量</label>
+        <input type="range" id="clickVolume" min="0" max="100" step="1" value="60">
+        <input type="number" id="clickVolumeNumber" min="0" max="100" step="1" inputmode="numeric" aria-label="クリック音量（数値）">
+      </div>
+    </details>
+
+    <section class="block" aria-labelledby="tempoHeading">
+      <h2 id="tempoHeading">テンポ・範囲</h2>
+      <div class="row">
+        <label class="label" for="tempo">テンポ ♩=</label>
+        <input type="range" id="tempo" min="30" max="180" step="1" value="100">
+        <input type="number" id="tempoNumber" min="30" max="180" step="1" inputmode="numeric" aria-label="テンポ（数値）">
+      </div>
+      <div class="row">
+        <span class="label">範囲</span>
+        <span class="span-row"><input type="number" id="from" min="1" value="1" inputmode="numeric" aria-label="開始小節">〜<input type="number" id="to" min="1" value="1" inputmode="numeric" aria-label="終了小節">小節</span>
+      </div>
+    </section>
 
     <section class="block" aria-labelledby="mixHeading">
-      <div class="block-head"><h2 id="mixHeading">音量</h2></div>
-      <div class="field">
-        <label for="masterVolume">全体</label>
+      <h2 id="mixHeading">音量</h2>
+      <div class="row">
+        <label class="label" for="masterVolume">全体</label>
         <input type="range" id="masterVolume" min="0" max="100" step="1" value="60">
         <input type="number" id="masterVolumeNumber" min="0" max="100" step="1" inputmode="numeric" aria-label="全体の音量（数値）">
       </div>
       <div id="parts"></div>
     </section>
-
-    <section class="block" aria-labelledby="settingsHeading">
-      <div class="block-head"><h2 id="settingsHeading">練習</h2></div>
-      <div class="field">
-        <label for="tempo">テンポ（♩=）</label>
-        <input type="range" id="tempo" min="30" max="180" step="1" value="100">
-        <input type="number" id="tempoNumber" min="30" max="180" step="1" inputmode="numeric" aria-label="テンポ（数値）">
-      </div>
-      <div class="field">
-        <span class="label">範囲</span>
-        <span class="aside span-row"><input type="number" id="from" min="1" value="1" inputmode="numeric" aria-label="開始小節">〜<input type="number" id="to" min="1" value="1" inputmode="numeric" aria-label="終了小節">小節</span>
-      </div>
-      <ul class="toggles">
-        <li><label for="loop">ループ<input type="checkbox" id="loop" class="switch" role="switch"></label></li>
-        <li><label for="loopCue">ループ前に合図<input type="checkbox" id="loopCue" class="switch" role="switch" checked></label></li>
-        <li><label for="countIn">カウント1小節<input type="checkbox" id="countIn" class="switch" role="switch" checked></label></li>
-        <li><label for="metronome">メトロノーム<input type="checkbox" id="metronome" class="switch" role="switch"></label></li>
-      </ul>
-      <div class="field">
-        <label for="clickVolume">クリック音量</label>
-        <input type="range" id="clickVolume" min="0" max="100" step="1" value="60">
-        <input type="number" id="clickVolumeNumber" min="0" max="100" step="1" inputmode="numeric" aria-label="クリック音量（数値）">
-      </div>
-    </section>
   </div>
 </main>
 
 <footer>
-  <p>追加した曲は、この端末のブラウザの中にだけ保存されます。外部には送信しません。</p>
+  <p>追加した曲と設定は、この端末のブラウザの中にだけ保存されます。外部には送信しません。</p>
 </footer>
 
 <script>
 const $ = (id) => document.getElementById(id);
 const LOOKAHEAD = 0.2;
-const state = { song: null, ctx: null, master: null, clickGain: null, partGains: [], parts: [], timer: 0, mode: "stopped", position: 0, seeking: false, voices: new Set() };
+const state = { song: null, songId: null, ctx: null, limiter: null, master: null, clickGain: null, partGains: [], parts: [], timer: 0, mode: "stopped", position: 0, seeking: false, scrub: null, voices: new Set() };
 
 const PART_TOKENS = 6;
 const LETTER_STEPS = [0, 2, 4, 5, 7, 9, 11];
@@ -227,6 +221,9 @@ const FLAT_ORDER = [6, 2, 5, 1, 4, 0, 3];
 const VISIBLE_MEASURES = 3;
 const PLAYHEAD = 0.15;
 const SCORE_GAPS = 19.5;
+const MASTER_GAIN = 2;
+const COMMON_SETTINGS_KEY = "settings";
+const songSettingsKey = (id) => `settings:${id}`;
 
 function spell(pitch, sharps) {
   const pc = pitch % 12;
@@ -244,6 +241,8 @@ function spell(pitch, sharps) {
   if (flatLetters.includes(upper)) return result(upper, -1);
   return result(LETTER_STEPS.indexOf((pc + 11) % 12), 1);
 }
+
+const scorePxPerTick = (width) => width * (1 - PLAYHEAD) / (VISIBLE_MEASURES * state.song.measureTicks);
 
 function displayWindows(tick, aheadTicks) {
   const song = state.song;
@@ -278,7 +277,7 @@ function drawScore(tick) {
   const half = gap / 2;
   const trebleTop = gap * 3.5;
   const bassTop = trebleTop + gap * 8;
-  const pxPerTick = width * (1 - PLAYHEAD) / (VISIBLE_MEASURES * song.measureTicks);
+  const pxPerTick = scorePxPerTick(width);
   const playheadX = width * PLAYHEAD;
   const xOf = (t) => playheadX + (t - tick) * pxPerTick;
   const line = (x1, y1, x2, y2) => { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
@@ -496,6 +495,38 @@ async function songStore(mode, action) {
   });
 }
 
+function readSettings(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key)) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function saveSettings() {
+  localStorage.setItem(COMMON_SETTINGS_KEY, JSON.stringify({
+    masterVolume: Number($("masterVolume").value),
+    clickVolume: Number($("clickVolume").value),
+    loopCue: $("loopCue").checked,
+    countIn: $("countIn").checked,
+    metronome: $("metronome").checked,
+  }));
+  if (state.songId === null) return;
+  localStorage.setItem(songSettingsKey(state.songId), JSON.stringify({
+    tempo: tempo(),
+    from: Number($("from").value),
+    to: Number($("to").value),
+    loop: $("loop").checked,
+    parts: state.parts,
+  }));
+}
+
+function restoreCommonSettings() {
+  const saved = readSettings(COMMON_SETTINGS_KEY);
+  for (const id of ["masterVolume", "clickVolume"]) if (typeof saved[id] === "number") $(id).value = saved[id];
+  for (const id of ["loopCue", "countIn", "metronome"]) if (typeof saved[id] === "boolean") $(id).checked = saved[id];
+}
+
 async function refreshSongList(selectId) {
   const songs = await songStore("readonly", (store) => store.getAll());
   songs.sort((a, b) => a.name.localeCompare(b.name, "ja"));
@@ -538,11 +569,13 @@ async function removeSong() {
   if (!confirm(`「${name}」をこの端末から削除しますか？`)) return;
   await songStore("readwrite", (store) => store.delete(id));
   localStorage.removeItem("lastSong");
+  localStorage.removeItem(songSettingsKey(id));
   await refreshSongList();
 }
 
 function clearSong() {
   state.song = null;
+  state.songId = null;
   stop();
   $("parts").replaceChildren();
   $("play").disabled = true;
@@ -554,47 +587,55 @@ function showSong(record) {
   stop();
   $("message").hidden = true;
   const song = parseMidi(record.data);
+  const saved = readSettings(songSettingsKey(record.id));
   state.song = song;
+  state.songId = record.id;
   localStorage.setItem("lastSong", record.id);
-  setRange($("tempo"), Math.round(song.bpm));
+  setRange($("tempo"), saved.tempo ?? Math.round(song.bpm));
   $("tempoNumber").value = $("tempo").value;
   for (const id of ["from", "to"]) $(id).max = song.measures;
-  $("from").value = 1;
-  $("to").value = song.measures;
-  renderParts(song);
+  $("from").value = saved.from ?? 1;
+  $("to").value = saved.to ?? song.measures;
+  $("loop").checked = saved.loop ?? false;
+  renderParts(song, saved.parts ?? []);
+  applyGains();
   state.position = 0;
   updateSeekBounds();
   renderTransport();
   $("play").disabled = false;
 }
 
-function renderParts(song) {
-  state.parts = song.tracks.map(() => ({ volume: 0.8, mute: false, solo: false }));
+function renderParts(song, saved) {
+  state.parts = song.tracks.map((_, i) => ({ volume: 0.8, mute: false, solo: false, ...saved[i] }));
   $("parts").replaceChildren(...song.tracks.map((track, i) => {
     const row = document.createElement("div");
-    row.className = "field part";
+    row.className = "row part";
     row.style.setProperty("--part-color", `var(--part-${i % PART_TOKENS})`);
     row.innerHTML = `
       <span class="label part-name"><span class="dot"></span><span class="name"></span></span>
-      <span class="aside part-toggles">
-        <button type="button" class="chip mute" data-kind="mute" aria-pressed="false">ミュート</button>
-        <button type="button" class="chip solo" data-kind="solo" aria-pressed="false">ソロ</button>
+      <span class="part-toggles">
+        <button type="button" class="chip" data-kind="mute">消音</button>
+        <button type="button" class="chip" data-kind="solo">ソロ</button>
       </span>
-      <input type="range" min="0" max="100" step="1" value="80">
+      <input type="range" min="0" max="100" step="1">
       <input type="number" min="0" max="100" step="1" inputmode="numeric">`;
     row.querySelector(".name").textContent = track.name;
+    row.querySelector(".part-name").title = track.name;
     const range = row.querySelector("input[type=range]");
     const number = row.querySelector("input[type=number]");
+    range.value = Math.round(state.parts[i].volume * 100);
     range.setAttribute("aria-label", `${track.name} 音量`);
     number.setAttribute("aria-label", `${track.name} 音量（数値）`);
     pairRange(range, number, (value) => { state.parts[i].volume = value / 100; applyGains(); });
     for (const chip of row.querySelectorAll(".chip")) {
       chip.setAttribute("aria-label", `${track.name} ${chip.textContent}`);
+      chip.setAttribute("aria-pressed", String(Boolean(state.parts[i][chip.dataset.kind])));
       chip.addEventListener("click", () => {
         const on = chip.getAttribute("aria-pressed") !== "true";
         chip.setAttribute("aria-pressed", String(on));
         state.parts[i][chip.dataset.kind] = on;
         applyGains();
+        saveSettings();
       });
     }
     return row;
@@ -619,13 +660,15 @@ function ensureAudio() {
   if (state.ctx) return;
   if (navigator.audioSession) navigator.audioSession.type = "playback";
   state.ctx = new AudioContext();
+  state.limiter = new DynamicsCompressorNode(state.ctx, { threshold: -6, knee: 0, ratio: 20, attack: 0.002, release: 0.1 });
+  state.limiter.connect(state.ctx.destination);
   state.master = new GainNode(state.ctx, { gain: masterLevel() });
-  state.master.connect(state.ctx.destination);
+  state.master.connect(state.limiter);
   state.clickGain = new GainNode(state.ctx, { gain: clickLevel() });
   state.clickGain.connect(state.master);
 }
 
-const masterLevel = () => Number($("masterVolume").value) / 100;
+const masterLevel = () => Number($("masterVolume").value) / 100 * MASTER_GAIN;
 const clickLevel = () => Number($("clickVolume").value) / 100;
 
 function applyMasterVolume() {
@@ -841,6 +884,50 @@ function seekTo() {
 
 const tempo = () => Number($("tempo").value);
 
+function scrubBounds() {
+  const { fromTick, toTick } = selectedRange();
+  return [fromTick, toTick - state.song.beatTicks];
+}
+
+function startScrub(e) {
+  if (!state.song || e.button > 0) return;
+  state.scrub = { pointer: e.pointerId, x: e.clientX, active: false, resume: false, origin: 0, tick: null };
+  $("score").setPointerCapture(e.pointerId);
+}
+
+function moveScrub(e) {
+  const scrub = state.scrub;
+  if (!scrub || scrub.pointer !== e.pointerId) return;
+  if (!scrub.active) {
+    if (Math.abs(e.clientX - scrub.x) < 6) return;
+    scrub.active = true;
+    scrub.resume = state.mode === "playing";
+    if (scrub.resume) pause();
+    scrub.origin = state.position;
+    scrub.x = e.clientX;
+    return;
+  }
+  const [min, max] = scrubBounds();
+  scrub.tick = Math.min(Math.max(scrub.origin - (e.clientX - scrub.x) / scorePxPerTick($("score").clientWidth), min), max);
+  setRange($("seek"), Math.round(scrub.tick / state.song.beatTicks));
+  showPosition(scrub.tick);
+  drawScore(scrub.tick);
+}
+
+function endScrub(e) {
+  const scrub = state.scrub;
+  if (!scrub || scrub.pointer !== e.pointerId) return;
+  state.scrub = null;
+  if (!scrub.active) return;
+  const [min, max] = scrubBounds();
+  const beat = state.song.beatTicks;
+  const tick = scrub.tick === null ? state.position : Math.min(Math.max(Math.round(scrub.tick / beat) * beat, min), max);
+  if (scrub.resume) { start(tick, false).catch(showError); return; }
+  state.position = tick;
+  setRange($("seek"), tick / beat);
+  renderTransport();
+}
+
 function changeTempo() {
   if (state.mode !== "playing" || state.run.stopAt !== undefined) return;
   const s = state.run;
@@ -865,10 +952,15 @@ $("seek").addEventListener("input", () => {
   if (state.mode !== "playing") showPosition(tick);
   drawScore(tick);
 });
+$("score").addEventListener("pointerdown", startScrub);
+$("score").addEventListener("pointermove", moveScrub);
+$("score").addEventListener("pointerup", endScrub);
+$("score").addEventListener("pointercancel", endScrub);
 new ResizeObserver(() => { if (state.mode !== "playing" && state.song) drawScore(state.position); }).observe($("score"));
 $("seek").addEventListener("change", seekTo);
 for (const id of ["from", "to"]) $(id).addEventListener("change", changeRange);
 $("loop").addEventListener("change", () => { if (state.mode !== "playing" && state.song) drawScore(state.position); });
+restoreCommonSettings();
 pairRange($("tempo"), $("tempoNumber"), changeTempo);
 pairRange($("clickVolume"), $("clickVolumeNumber"), applyClickVolume);
 pairRange($("masterVolume"), $("masterVolumeNumber"), applyMasterVolume);
@@ -877,8 +969,9 @@ $("files").addEventListener("change", (e) => {
   addFiles([...e.target.files]).catch(showError).finally(() => { e.target.value = ""; });
 });
 $("remove").addEventListener("click", () => removeSong().catch(showError));
+$("practice").addEventListener("change", saveSettings);
 document.addEventListener("keydown", (e) => {
-  if (e.code !== "Space" || e.target.matches("input, select, button")) return;
+  if (e.code !== "Space" || e.target.matches("input, select, button, summary")) return;
   e.preventDefault();
   $("play").click();
 });
