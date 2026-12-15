@@ -213,6 +213,7 @@ const $ = (id) => document.getElementById(id);
 const RENDER_TAIL = 0.25;
 const FADE = 0.03;
 const CLICK_PEAK = 0.61;
+const UNISON_SPREAD = [0.25, 1 / 3];
 const state = { song: null, songId: null, ctx: null, ctxStale: false, master: null, clickGain: null, partGains: [], parts: [], run: null, runId: 0, retimer: 0, frame: 0, mode: "stopped", position: 0, pausedBySystem: false, seeking: false, scrub: null, prepared: null, prepareTimer: 0 };
 
 const PART_TOKENS = 6;
@@ -719,7 +720,7 @@ function setupPartGains() {
 
 const midiToHz = (pitch) => 440 * 2 ** ((pitch - 69) / 12);
 
-function addTone(data, rate, start, end, frequency, peak) {
+function addTone(data, rate, start, end, frequency, peak, offset) {
   const release = Math.max(start + 0.03, end - 0.03);
   const attackEnd = start + 0.01;
   const sustain = peak * 0.7;
@@ -728,7 +729,7 @@ function addTone(data, rate, start, end, frequency, peak) {
   const step = frequency / rate;
   const first = Math.max(0, Math.ceil(start * rate));
   const last = Math.min(data.length, Math.ceil((release + 0.1) * rate));
-  let phase = (first / rate - start) * frequency % 1;
+  let phase = ((first / rate - start) * frequency + offset) % 1;
   let level = 0;
   for (let i = first; i < last; i++) {
     const t = i / rate;
@@ -766,7 +767,7 @@ function addClick(data, time, frequency) {
 const renderWorkerSource = `${addTone}
 onmessage = ({ data: { id, length, rate, notes } }) => {
   const out = new Float32Array(length);
-  for (const [start, end, frequency, peak] of notes) addTone(out, rate, start, end, frequency, peak);
+  for (const [start, end, frequency, peak, offset] of notes) addTone(out, rate, start, end, frequency, peak, offset);
   postMessage({ id, out }, [out.buffer]);
 };`;
 
@@ -796,15 +797,31 @@ function renderTrack(notes, length, rate) {
   });
 }
 
+function unisonOffsets(tracks, fromTick, toTick, tps) {
+  const offsets = new Map();
+  const notes = tracks
+    .flatMap((track, part) => track.notes.filter((note) => note.start >= fromTick && note.start < toTick).map((note) => ({ note, part })))
+    .sort((a, b) => a.note.start - b.note.start || a.part - b.part);
+  for (const { note, part } of notes) {
+    const sounding = notes.filter((other) => other.part !== part && offsets.has(other.note) && other.note.pitch === note.pitch && other.note.end > note.start);
+    if (!sounding.length) { offsets.set(note, 0); continue; }
+    const first = sounding[0].note;
+    const drift = (note.start - first.start) / tps * midiToHz(note.pitch);
+    offsets.set(note, (offsets.get(first) + drift + UNISON_SPREAD[Math.min(sounding.length, UNISON_SPREAD.length) - 1]) % 1);
+  }
+  return offsets;
+}
+
 async function renderRange(fromTick, toTick, tps, loop) {
   const song = state.song;
   const rate = state.ctx.sampleRate;
   const length = Math.ceil(((toTick - fromTick) / tps + RENDER_TAIL) * rate);
   const timeOf = (tick) => (tick - fromTick) / tps;
+  const offsets = unisonOffsets(song.tracks, fromTick, toTick, tps);
   const tracks = await Promise.all(song.tracks.map((track) => renderTrack(
     track.notes
-      .filter((note) => note.start >= fromTick && note.start < toTick)
-      .map((note) => [timeOf(note.start), timeOf(Math.min(note.end, toTick)), midiToHz(note.pitch), 0.25 * note.velocity / 127]),
+      .filter((note) => offsets.has(note))
+      .map((note) => [timeOf(note.start), timeOf(Math.min(note.end, toTick)), midiToHz(note.pitch), 0.25 * note.velocity / 127, offsets.get(note)]),
     length,
     rate,
   )));

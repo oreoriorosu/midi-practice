@@ -7,10 +7,12 @@ async function precache() {
 
 async function respond(event) {
   const request = event.request;
+  const key = new URL(request.url);
+  key.search = "";
   const cache = await caches.open(CACHE);
-  const cached = await cache.match(request, { ignoreSearch: true });
+  const cached = await cache.match(key.href);
   const network = fetch(request).then(async (response) => {
-    if (response.ok) await cache.put(request, response.clone());
+    if (response.ok) await cache.put(key.href, response.clone());
     return response;
   });
   if (!cached) return network;
