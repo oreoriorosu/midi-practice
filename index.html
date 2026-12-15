@@ -126,6 +126,10 @@
     --progress: calc((var(--control-value) - var(--attr-min)) / (var(--attr-max) - var(--attr-min)) * 100%);
     appearance: none; -webkit-appearance: none; display: block; inline-size: 100%; min-width: 0; block-size: 2rem; margin: 0; padding: 0; border: 0; background: transparent; cursor: pointer;
   }
+  input[type=range][data-home] {
+    --home-at: calc((var(--home) - var(--attr-min)) / (var(--attr-max) - var(--attr-min)));
+    background: linear-gradient(var(--muted), var(--muted)) calc(.525rem - 1px + (100% + 2px - 1.05rem) * var(--home-at)) center / 2px 1rem no-repeat;
+  }
   input[type=range]::-webkit-slider-runnable-track { block-size: 4px; border-radius: 999px; background: linear-gradient(to right, var(--text) var(--progress), var(--track) var(--progress)); }
   input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; box-sizing: border-box; inline-size: 1.05rem; block-size: 1.5rem; margin-block-start: calc(2px - .75rem); border: 1px solid var(--text); border-radius: .3rem; background: linear-gradient(var(--text), var(--text)) center / 2px 50% no-repeat, var(--panel); }
   input[type=range]::-moz-range-track { block-size: 4px; border-radius: 999px; background: var(--track); }
@@ -246,6 +250,7 @@ const NOTATIONS = {
 };
 const VISIBLE_MEASURES = 3;
 const PLAYHEAD = 0.15;
+const HOME_SNAP = 2;
 const SCORE_GAPS = 19.5;
 const SOLFEGE_GAPS = 4.6;
 const MIN_LABEL_SCALE = 0.6;
@@ -556,13 +561,24 @@ function setRange(range, value) {
   range.style.setProperty("--control-value", range.value);
 }
 
+function setHome(range, value) {
+  if (value < Number(range.min) || value > Number(range.max)) { delete range.dataset.home; return; }
+  range.dataset.home = value;
+  range.style.setProperty("--home", value);
+}
+
+const snapHome = (range) => range.dataset.home && Math.abs(range.value - range.dataset.home) <= HOME_SNAP ? range.dataset.home : range.value;
+
 function pairRange(range, number, onChange) {
   const apply = (value) => {
     setRange(range, value);
     number.value = range.value;
     onChange(Number(range.value));
   };
-  range.addEventListener("input", () => apply(range.value));
+  let dragging = false;
+  range.addEventListener("pointerdown", () => { dragging = true; });
+  for (const type of ["change", "keydown"]) range.addEventListener(type, () => { dragging = false; });
+  range.addEventListener("input", () => apply(dragging ? snapHome(range) : range.value));
   number.addEventListener("change", () => apply(number.value === "" ? range.value : number.value));
   number.value = range.value;
   setRange(range);
@@ -686,6 +702,7 @@ function showSong(record) {
   state.songId = record.id;
   localStorage.setItem("lastSong", record.id);
   if ("mediaSession" in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: record.name, artist: "MIDI練習プレーヤー" });
+  setHome($("tempo"), Math.round(song.bpm));
   setRange($("tempo"), saved.tempo ?? Math.round(song.bpm));
   $("tempoNumber").value = $("tempo").value;
   for (const id of ["from", "to"]) $(id).max = song.measures;
@@ -1251,6 +1268,7 @@ for (const id of ["solfege", "notation"]) $(id).addEventListener("change", () =>
   if (state.mode !== "playing" && state.song) drawScore(state.position);
 });
 layoutScore();
+setHome($("clickVolume"), Number($("clickVolume").defaultValue));
 restoreCommonSettings();
 pairRange($("tempo"), $("tempoNumber"), changeTempo);
 pairRange($("clickVolume"), $("clickVolumeNumber"), applyClickVolume);
