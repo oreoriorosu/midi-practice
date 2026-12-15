@@ -28,7 +28,6 @@
     --part-3: #8a4fc7;
     --part-4: #5c6670;
     --part-5: #8a8178;
-    --cols: 6.25rem 5.6rem minmax(0, 1fr) 2.75rem;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -73,8 +72,7 @@
   .song-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
   .song-meta { color: var(--muted); font-size: .78rem; font-weight: 600; }
   .topbar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); align-items: center; gap: .5rem; padding: .6rem 0; }
-  .topbar > :last-child { justify-self: end; }
-  .topbar > :first-child { justify-self: start; }
+  .topbar > .nav { justify-self: start; }
   .topbar h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; font-size: .95rem; font-weight: 700; }
   .nav { flex: none; min-height: 2.25rem; padding: 0 .75rem; border: 1px solid var(--rule); border-radius: .5rem; background: var(--panel); font-size: .85rem; font-weight: 700; cursor: pointer; }
   .nav.danger { width: 100%; min-height: 2.75rem; }
@@ -97,11 +95,6 @@
   .position { flex: 1; min-width: 0; font-size: .9rem; font-weight: 600; font-variant-numeric: tabular-nums; }
   #seek { block-size: 2rem; }
 
-  .sheet { width: 100%; max-width: 40rem; max-height: 85dvh; margin: auto auto 0; padding: 0 1rem 1rem; border: 1px solid var(--rule); border-bottom: 0; border-radius: .9rem .9rem 0 0; background: var(--panel); color: var(--text); }
-  .sheet:modal { overscroll-behavior: contain; }
-  .sheet::backdrop { background: rgb(0 0 0 / .45); overflow: hidden; overscroll-behavior: contain; }
-  .sheet-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding: .75rem 0 .5rem; background: var(--panel); }
-  .sheet-head h1 { font-size: 1rem; font-weight: 700; }
   .checks { display: grid; padding-top: .35rem; }
   .checks label { display: flex; align-items: center; gap: .55rem; min-height: 2.4rem; font-size: .9rem; cursor: pointer; }
   input[type=checkbox] { flex: none; width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--text); cursor: pointer; }
@@ -111,19 +104,32 @@
   .player + .block { margin-top: .6rem; border-top: 0; }
   h2 { display: flex; align-items: center; min-height: 1.9rem; font-size: .85rem; font-weight: 700; letter-spacing: .04em; }
 
-  .row { display: grid; grid-template-columns: var(--cols); align-items: center; column-gap: .4rem; min-height: 2.75rem; }
-  .row > .label { grid-column: 1; min-width: 0; font-size: .85rem; font-weight: 600; white-space: nowrap; }
-  .row > input[type=range] { grid-column: 2 / 4; }
-  .row > input[type=number] { grid-column: 4; }
-  .row > select { grid-column: 2 / 5; }
-  .row > .span-row { grid-column: 2 / 5; display: flex; align-items: center; gap: .4rem; font-size: .9rem; }
-  #parts .part-toggles { grid-column: 2 / 5; }
-  .part-name { display: flex; align-items: center; gap: .45rem; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .5rem; min-height: 2.75rem; }
+  .row > .label { flex: 1 1 auto; min-width: 0; font-size: .85rem; font-weight: 600; }
+  .choice > .label { flex: 0 0 6.25rem; }
+  .row > select { flex: 1 1 10rem; }
+  .adjust { padding-bottom: .35rem; }
+  .adjust > input[type=range] { flex: 1 1 8rem; }
+  .adjust > input[type=number] { flex: 0 0 3.5rem; }
+  .row > .span-row { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; font-size: .9rem; }
+  .measures { display: flex; align-items: center; gap: .4rem; white-space: nowrap; }
+  .value { flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: .4rem; min-width: 4.25rem; min-height: 2.25rem; padding: 0 .6rem; border: 1px solid var(--rule); border-radius: .4rem; background: var(--panel); font-family: var(--mono); font-size: .9rem; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
+  .value::after { content: ""; width: .35rem; height: .35rem; margin-top: -.2rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
+  .value[aria-expanded="true"]::after { margin-top: .2rem; transform: rotate(-135deg); }
+  #parts { container-type: inline-size; }
+  .part { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 11.5rem) auto; grid-template-areas: "name toggles value"; align-items: center; gap: .35rem .5rem; min-height: 2.75rem; }
+  .part > .part-name { grid-area: name; }
+  .part > .part-toggles { grid-area: toggles; }
+  .part > .value { grid-area: value; }
+  @container (width < 22rem) {
+    .part { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name value" "toggles toggles"; padding-bottom: .35rem; }
+  }
+  .part-name { display: flex; align-items: center; gap: .45rem; min-width: 0; font-size: .85rem; font-weight: 600; }
   .part-name .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dot { width: .55rem; height: .55rem; border-radius: 2px; background: var(--part-color); flex: none; }
   .part.silent .part-name { opacity: .45; }
-  .part-toggles { grid-column: 2; display: flex; gap: .35rem; }
-  .chip { flex: 1; min-width: 0; height: 2.25rem; padding: 0; border: 1px solid var(--rule); border-radius: .4rem; background: var(--panel); color: var(--text); font-size: .78rem; font-weight: 700; cursor: pointer; }
+  .part-toggles { display: flex; gap: .35rem; }
+  .chip { flex: 1; min-width: 0; min-height: 2.25rem; padding: .2rem .3rem; line-height: 1.2; word-break: auto-phrase; border: 1px solid var(--rule); border-radius: .4rem; background: var(--panel); color: var(--text); font-size: .78rem; font-weight: 700; cursor: pointer; }
   .chip[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--bg); }
 
   input[type=range] {
@@ -167,7 +173,6 @@
     <header class="topbar">
       <button id="back" type="button" class="nav">‹ 曲一覧</button>
       <h1 id="songTitle"></h1>
-      <button id="openSettings" type="button" class="nav">設定</button>
     </header>
     <section class="player" aria-label="再生">
       <canvas id="score" role="img" aria-label="流れる譜面（左右にドラッグして再生位置を移動）"></canvas>
@@ -187,66 +192,68 @@
     <section class="block" aria-label="練習する小節とテンポ">
       <div class="row">
         <span class="label">練習する小節</span>
-        <span class="span-row"><input type="number" id="from" min="1" value="1" inputmode="numeric" aria-label="開始小節">〜<input type="number" id="to" min="1" value="1" inputmode="numeric" aria-label="終了小節">小節<label class="inline-check"><input type="checkbox" id="loop">くり返す</label></span>
+        <span class="span-row"><span class="measures"><input type="number" id="from" min="1" value="1" inputmode="numeric" aria-label="開始小節">〜<input type="number" id="to" min="1" value="1" inputmode="numeric" aria-label="終了小節">小節</span><label class="inline-check"><input type="checkbox" id="loop">くり返す</label></span>
       </div>
       <div class="row">
-        <label class="label" for="tempo">テンポ ♩=</label>
-        <input type="range" id="tempo" min="30" max="180" step="1" value="100">
+        <span class="label" id="tempoLabel">テンポ ♩=</span>
+        <button type="button" class="value" aria-expanded="false" aria-controls="tempoAdjust" aria-labelledby="tempoLabel tempoValue"><span id="tempoValue">100</span></button>
+      </div>
+      <div class="row adjust" id="tempoAdjust" hidden>
+        <input type="range" id="tempo" aria-label="テンポ" min="30" max="180" step="1" value="100">
         <input type="number" id="tempoNumber" min="30" max="180" step="1" inputmode="numeric" aria-label="テンポ（数値）">
       </div>
     </section>
 
     <section class="block" aria-labelledby="partsHeading">
       <h2 id="partsHeading">パート</h2>
+      <span id="volumeWord" hidden>の音量</span>
       <div id="parts"></div>
+      <div class="row">
+        <span class="label" id="masterLabel">全体の音量</span>
+        <button type="button" class="value" aria-expanded="false" aria-controls="masterAdjust" aria-labelledby="masterLabel masterValue"><span id="masterValue">60</span></button>
+      </div>
+      <div class="row adjust" id="masterAdjust" hidden>
+        <input type="range" id="masterVolume" aria-label="全体の音量" min="0" max="100" step="1" value="60">
+        <input type="number" id="masterVolumeNumber" min="0" max="100" step="1" inputmode="numeric" aria-label="全体の音量（数値）">
+      </div>
     </section>
 
-    <dialog id="settings" class="sheet" closedby="any" aria-labelledby="settingsHeading">
-      <form method="dialog" class="sheet-head">
-        <h1 id="settingsHeading">設定</h1>
-        <button type="submit" class="nav" autofocus>閉じる</button>
-      </form>
-      <section class="block" aria-labelledby="mixHeading">
-        <h2 id="mixHeading">音量</h2>
-        <div class="row">
-          <label class="label" for="masterVolume">全体の音量</label>
-          <input type="range" id="masterVolume" min="0" max="100" step="1" value="60">
-          <input type="number" id="masterVolumeNumber" min="0" max="100" step="1" inputmode="numeric" aria-label="全体の音量（数値）">
-        </div>
-        <div id="partVolumes"></div>
-      </section>
-      <section class="block" aria-labelledby="cueHeading">
-        <h2 id="cueHeading">合図とメトロノーム</h2>
-        <div class="checks">
-          <label><input type="checkbox" id="loopCue" checked>くり返す前に合図を鳴らす</label>
-          <label><input type="checkbox" id="countIn" checked>始める前に1小節数える</label>
-          <label><input type="checkbox" id="metronome">拍に合わせて音を鳴らす</label>
-        </div>
-        <div class="row">
-          <label class="label" for="clickVolume">音量</label>
-          <input type="range" id="clickVolume" aria-label="合図とメトロノームの音量" min="0" max="100" step="1" value="60">
-          <input type="number" id="clickVolumeNumber" min="0" max="100" step="1" inputmode="numeric" aria-label="合図とメトロノームの音量（数値）">
-        </div>
-      </section>
-      <section class="block" aria-labelledby="namesHeading">
-        <h2 id="namesHeading">ドレミを表示</h2>
-        <div class="row">
-          <label class="label" for="solfege">表示するパート</label>
-          <select id="solfege"></select>
-        </div>
-        <div class="row">
-          <label class="label" for="notation">読み方</label>
-          <select id="notation">
-            <option value="movable">移動ド</option>
-            <option value="fixed">固定ド</option>
-            <option value="letter">英語音名</option>
-          </select>
-        </div>
-      </section>
-      <section class="block">
-        <button id="remove" type="button" class="nav danger">この曲を端末から削除</button>
-      </section>
-    </dialog>
+    <section class="block" aria-labelledby="cueHeading">
+      <h2 id="cueHeading">合図とメトロノーム</h2>
+      <div class="checks">
+        <label><input type="checkbox" id="loopCue" checked>くり返す前に合図を鳴らす</label>
+        <label><input type="checkbox" id="countIn" checked>始める前に1小節数える</label>
+        <label><input type="checkbox" id="metronome">拍に合わせて音を鳴らす</label>
+      </div>
+      <div class="row">
+        <span class="label" id="clickLabel">音量</span>
+        <button type="button" class="value" aria-expanded="false" aria-controls="clickAdjust" aria-labelledby="cueHeading clickLabel clickValue"><span id="clickValue">60</span></button>
+      </div>
+      <div class="row adjust" id="clickAdjust" hidden>
+        <input type="range" id="clickVolume" aria-label="合図とメトロノームの音量" min="0" max="100" step="1" value="60">
+        <input type="number" id="clickVolumeNumber" min="0" max="100" step="1" inputmode="numeric" aria-label="合図とメトロノームの音量（数値）">
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="namesHeading">
+      <h2 id="namesHeading">ドレミを表示</h2>
+      <div class="row choice">
+        <label class="label" for="solfege">表示するパート</label>
+        <select id="solfege"></select>
+      </div>
+      <div class="row choice">
+        <label class="label" for="notation">読み方</label>
+        <select id="notation">
+          <option value="movable">移動ド</option>
+          <option value="fixed">固定ド</option>
+          <option value="letter">英語音名</option>
+        </select>
+      </div>
+    </section>
+
+    <section class="block">
+      <button id="remove" type="button" class="nav danger">この曲を端末から削除</button>
+    </section>
   </section>
 </main>
 
@@ -275,6 +282,7 @@ const NOTATIONS = {
 };
 const VISIBLE_MEASURES = 3;
 const PLAYHEAD = 0.15;
+const MIN_BEAT_GAPS = 3.25;
 const HOME_SNAP = 2;
 const SCORE_GAPS = 19.5;
 const SOLFEGE_GAPS = 4.6;
@@ -303,7 +311,7 @@ function layoutScore() {
   $("score").style.height = `${scoreGaps() * SCORE_GAP_REM}rem`;
 }
 
-const scorePxPerTick = (width) => width * (1 - PLAYHEAD) / (VISIBLE_MEASURES * state.song.measureTicks);
+const scorePxPerTick = (width) => Math.max(width * (1 - PLAYHEAD) / (VISIBLE_MEASURES * state.song.measureTicks), scoreGap() * MIN_BEAT_GAPS / state.song.beatTicks);
 
 function displayWindows(tick, aheadTicks) {
   const song = state.song;
@@ -595,10 +603,10 @@ function setHome(range, value) {
 
 const snapHome = (range) => range.dataset.home && Math.abs(range.value - range.dataset.home) <= HOME_SNAP ? range.dataset.home : range.value;
 
-function pairRange(range, number, onChange) {
+function pairRange(range, number, shown, onChange) {
   const apply = (value) => {
     setRange(range, value);
-    number.value = range.value;
+    shown.textContent = number.value = range.value;
     onChange(Number(range.value));
   };
   let dragging = false;
@@ -606,7 +614,7 @@ function pairRange(range, number, onChange) {
   for (const type of ["change", "keydown"]) range.addEventListener(type, () => { dragging = false; });
   range.addEventListener("input", () => apply(dragging ? snapHome(range) : range.value));
   number.addEventListener("change", () => apply(number.value === "" ? range.value : number.value));
-  number.value = range.value;
+  shown.textContent = number.value = range.value;
   setRange(range);
 }
 
@@ -693,7 +701,6 @@ async function openSong(id) {
 
 async function showLibrary() {
   const previous = state.songId;
-  $("settings").close();
   clearSong();
   $("practice").hidden = true;
   $("library").hidden = false;
@@ -724,7 +731,6 @@ async function removeSong() {
   await songStore("readwrite", (store) => store.delete(id));
   if (Number(localStorage.getItem("lastSong")) === id) localStorage.removeItem("lastSong");
   localStorage.removeItem(songSettingsKey(id));
-  $("settings").close();
   history.back();
 }
 
@@ -733,7 +739,6 @@ function clearSong() {
   state.songId = null;
   stop();
   $("parts").replaceChildren();
-  $("partVolumes").replaceChildren();
   $("solfege").replaceChildren();
   layoutScore();
   $("play").disabled = true;
@@ -758,7 +763,7 @@ function showSong(record) {
   if ("mediaSession" in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: record.name, artist: APP_TITLE });
   setHome($("tempo"), Math.round(song.bpm));
   setRange($("tempo"), saved.tempo ?? Math.round(song.bpm));
-  $("tempoNumber").value = $("tempo").value;
+  $("tempoValue").textContent = $("tempoNumber").value = $("tempo").value;
   for (const id of ["from", "to"]) $(id).max = song.measures;
   $("from").value = saved.from ?? 1;
   $("to").value = saved.to ?? song.measures;
@@ -775,43 +780,56 @@ function showSong(record) {
   schedulePrepare();
 }
 
-function partRow(track, i, controls) {
-  const row = document.createElement("div");
-  row.className = "row part";
-  row.style.setProperty("--part-color", `var(--part-${i % PART_TOKENS})`);
-  row.innerHTML = `<span class="label part-name"><span class="dot"></span><span class="name"></span></span>${controls}`;
-  row.querySelector(".name").textContent = track.name;
-  row.querySelector(".part-name").title = track.name;
-  return row;
-}
-
 function renderParts(song, saved) {
   state.parts = song.tracks.map((_, i) => ({ volume: 0.8, mute: false, solo: false, ...saved[i] }));
-  $("parts").replaceChildren(...song.tracks.map((track, i) => {
-    const row = partRow(track, i, `<span class="part-toggles"><button type="button" class="chip" data-kind="mute">消す</button><button type="button" class="chip" data-kind="solo">このパートだけ</button></span>`);
+  const soloed = state.parts.findIndex((part) => part.solo);
+  state.parts.forEach((part, i) => { part.solo = i === soloed; });
+  $("parts").replaceChildren(...song.tracks.flatMap((track, i) => {
+    const row = document.createElement("div");
+    row.className = "part";
+    row.style.setProperty("--part-color", `var(--part-${i % PART_TOKENS})`);
+    row.innerHTML = `
+      <span class="part-name"><span class="dot"></span><span class="name" id="part${i}Name"></span></span>
+      <span class="part-toggles"><button type="button" class="chip" data-kind="mute">消す</button><button type="button" class="chip" data-kind="solo">このパートだけ</button></span>
+      <button type="button" class="value" aria-expanded="false" aria-controls="part${i}Adjust" aria-labelledby="part${i}Name volumeWord part${i}Value"><span id="part${i}Value"></span></button>`;
+    row.querySelector(".name").textContent = track.name;
+    row.querySelector(".part-name").title = track.name;
     for (const chip of row.querySelectorAll(".chip")) {
+      chip.dataset.part = i;
       chip.setAttribute("aria-label", `${track.name} ${chip.textContent}`);
-      chip.setAttribute("aria-pressed", String(Boolean(state.parts[i][chip.dataset.kind])));
-      chip.addEventListener("click", () => {
-        const on = chip.getAttribute("aria-pressed") !== "true";
-        chip.setAttribute("aria-pressed", String(on));
-        state.parts[i][chip.dataset.kind] = on;
-        applyGains();
-        saveSettings();
-      });
+      chip.addEventListener("click", () => togglePart(i, chip.dataset.kind));
     }
-    return row;
-  }));
-  $("partVolumes").replaceChildren(...song.tracks.map((track, i) => {
-    const row = partRow(track, i, `<input type="range" min="0" max="100" step="1"><input type="number" min="0" max="100" step="1" inputmode="numeric">`);
-    const range = row.querySelector("input[type=range]");
-    const number = row.querySelector("input[type=number]");
+    const adjust = document.createElement("div");
+    adjust.className = "row adjust";
+    adjust.id = `part${i}Adjust`;
+    adjust.hidden = true;
+    adjust.innerHTML = `<input type="range" min="0" max="100" step="1"><input type="number" min="0" max="100" step="1" inputmode="numeric">`;
+    const range = adjust.querySelector("input[type=range]");
+    const number = adjust.querySelector("input[type=number]");
     range.value = Math.round(state.parts[i].volume * 100);
     range.setAttribute("aria-label", `${track.name} の音量`);
     number.setAttribute("aria-label", `${track.name} の音量（数値）`);
-    pairRange(range, number, (value) => { state.parts[i].volume = value / 100; applyGains(); });
-    return row;
+    pairRange(range, number, row.querySelector(".value span"), (value) => { state.parts[i].volume = value / 100; applyGains(); });
+    return [row, adjust];
   }));
+  showPartToggles();
+}
+
+function showPartToggles() {
+  for (const chip of $("parts").querySelectorAll(".chip")) chip.setAttribute("aria-pressed", String(state.parts[chip.dataset.part][chip.dataset.kind]));
+}
+
+function togglePart(i, kind) {
+  const part = state.parts[i];
+  part[kind] = !part[kind];
+  if (part[kind] && kind === "solo") {
+    state.parts.forEach((other) => { other.solo = other === part; });
+    part.mute = false;
+  }
+  if (part[kind] && kind === "mute") part.solo = false;
+  showPartToggles();
+  applyGains();
+  saveSettings();
 }
 
 function partLevel(i) {
@@ -822,7 +840,7 @@ function partLevel(i) {
 }
 
 function applyGains() {
-  [...$("parts").children].forEach((row, i) => row.classList.toggle("silent", partLevel(i) === 0));
+  $("parts").querySelectorAll(".part").forEach((row, i) => row.classList.toggle("silent", partLevel(i) === 0));
   if (state.mode !== "playing" && state.song) drawScore(state.position);
   if (!state.ctx) return;
   state.partGains.forEach((gain, i) => gain.gain.setTargetAtTime(partLevel(i), state.ctx.currentTime, 0.02));
@@ -1326,21 +1344,18 @@ for (const id of ["solfege", "notation"]) $(id).addEventListener("change", () =>
 layoutScore();
 setHome($("clickVolume"), Number($("clickVolume").defaultValue));
 restoreCommonSettings();
-pairRange($("tempo"), $("tempoNumber"), changeTempo);
-pairRange($("clickVolume"), $("clickVolumeNumber"), applyClickVolume);
-pairRange($("masterVolume"), $("masterVolumeNumber"), applyMasterVolume);
+pairRange($("tempo"), $("tempoNumber"), $("tempoValue"), changeTempo);
+pairRange($("clickVolume"), $("clickVolumeNumber"), $("clickValue"), applyClickVolume);
+pairRange($("masterVolume"), $("masterVolumeNumber"), $("masterValue"), applyMasterVolume);
 $("back").addEventListener("click", () => history.back());
-$("openSettings").addEventListener("click", () => $("settings").showModal());
 addEventListener("popstate", (e) => route(e.state?.song).catch(showError));
-if (!("closedBy" in HTMLDialogElement.prototype)) {
-  const outside = (e) => {
-    const r = $("settings").getBoundingClientRect();
-    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-  };
-  let pressedOutside = false;
-  $("settings").addEventListener("pointerdown", (e) => { pressedOutside = outside(e); });
-  $("settings").addEventListener("pointerup", (e) => { if (pressedOutside && outside(e)) $("settings").close(); });
-}
+$("practice").addEventListener("click", (e) => {
+  const toggle = e.target.closest(".value");
+  if (!toggle) return;
+  const open = toggle.getAttribute("aria-expanded") !== "true";
+  toggle.setAttribute("aria-expanded", String(open));
+  $(toggle.getAttribute("aria-controls")).hidden = !open;
+});
 $("files").addEventListener("change", (e) => {
   addFiles([...e.target.files]).catch(showError).finally(() => { e.target.value = ""; });
 });
