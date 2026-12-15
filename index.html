@@ -73,7 +73,7 @@
   .error { color: var(--accent); font-size: .9rem; padding-bottom: .75rem; }
 
   .player { position: sticky; top: 0; z-index: 2; margin: 0 -1rem; padding: .6rem 1rem .1rem; background: var(--panel); border-top: 1px solid var(--rule); border-bottom: 1px solid var(--text); box-shadow: 0 10px 16px -12px rgb(0 0 0 / .45); }
-  #score { display: block; width: 100%; height: 9.5rem; color: var(--text); background: var(--score-bg); touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none; }
+  #score { display: block; width: 100%; color: var(--text); background: var(--score-bg); touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none; }
   #score:active { cursor: grabbing; }
   .transport { display: flex; align-items: center; gap: .6rem; margin-top: .35rem; }
   .play, .stop { display: grid; place-items: center; flex: none; padding: 0; cursor: pointer; }
@@ -108,6 +108,7 @@
   .row > .label { grid-column: 1; min-width: 0; font-size: .85rem; font-weight: 600; white-space: nowrap; }
   .row > input[type=range] { grid-column: 2 / 4; }
   .row > input[type=number] { grid-column: 4; }
+  .row > select { grid-column: 2 / 5; }
   .row > .span-row { grid-column: 2 / 5; display: flex; align-items: center; gap: .4rem; font-size: .9rem; }
   .part > input[type=range] { grid-column: 3; }
   .part-name { display: flex; align-items: center; gap: .45rem; }
@@ -201,6 +202,22 @@
       </div>
       <div id="parts"></div>
     </section>
+
+    <section class="block" aria-labelledby="namesHeading">
+      <h2 id="namesHeading">音名・階名</h2>
+      <div class="row">
+        <label class="label" for="solfege">パート</label>
+        <select id="solfege"></select>
+      </div>
+      <div class="row">
+        <label class="label" for="notation">読み方</label>
+        <select id="notation">
+          <option value="movable">移動ド</option>
+          <option value="fixed">固定ド</option>
+          <option value="letter">英語音名</option>
+        </select>
+      </div>
+    </section>
   </div>
 </main>
 
@@ -218,30 +235,41 @@ const state = { song: null, songId: null, ctx: null, ctxStale: false, master: nu
 
 const PART_TOKENS = 6;
 const LETTER_STEPS = [0, 2, 4, 5, 7, 9, 11];
-const SHARP_ORDER = [3, 0, 4, 1, 5, 2, 6];
-const FLAT_ORDER = [6, 2, 5, 1, 4, 0, 3];
+const SOLFEGE = [["ド", 0], ["ディ", 0], ["レ", 1], ["メ", 2], ["ミ", 2], ["ファ", 3], ["フィ", 3], ["ソ", 4], ["スィ", 4], ["ラ", 5], ["テ", 6], ["シ", 6]];
+const ACCIDENTALS = { "-2": "♭♭", "-1": "♭", 1: "♯", 2: "♯♯" };
+const FIXED_DO = ["ド", "レ", "ミ", "ファ", "ソ", "ラ", "シ"];
+const LETTERS = "CDEFGAB";
+const NOTATIONS = {
+  movable: (note) => [note.syllable, ""],
+  fixed: (note) => [FIXED_DO[(note.step % 7 + 7) % 7], ACCIDENTALS[note.alter] ?? ""],
+  letter: (note) => [LETTERS[(note.step % 7 + 7) % 7], ACCIDENTALS[note.alter] ?? ""],
+};
 const VISIBLE_MEASURES = 3;
 const PLAYHEAD = 0.15;
 const SCORE_GAPS = 19.5;
+const SOLFEGE_GAPS = 4.6;
+const MIN_LABEL_SCALE = 0.6;
+const ROW_SQUEEZE = 0.7;
+const SCORE_GAP_REM = 9.5 / SCORE_GAPS;
 const MASTER_GAIN = 2;
 const COMMON_SETTINGS_KEY = "settings";
 const songSettingsKey = (id) => `settings:${id}`;
 
 function spell(pitch, sharps) {
-  const pc = pitch % 12;
-  const keyAlter = Array(7).fill(0);
-  if (sharps > 0) for (const letter of SHARP_ORDER.slice(0, sharps)) keyAlter[letter] = 1;
-  if (sharps < 0) for (const letter of FLAT_ORDER.slice(0, -sharps)) keyAlter[letter] = -1;
-  const result = (letter, alter) => ({ step: ((pitch - LETTER_STEPS[letter] - alter) / 12 - 1) * 7 + letter, alter });
-  for (let letter = 0; letter < 7; letter++) {
-    if ((LETTER_STEPS[letter] + keyAlter[letter] + 12) % 12 === pc) return result(letter, keyAlter[letter]);
-  }
-  const white = LETTER_STEPS.indexOf(pc);
-  if (white >= 0) return result(white, 0);
-  const flatLetters = sharps < 0 ? FLAT_ORDER.slice(0, 1 - sharps) : [6];
-  const upper = LETTER_STEPS.indexOf((pc + 1) % 12);
-  if (flatLetters.includes(upper)) return result(upper, -1);
-  return result(LETTER_STEPS.indexOf((pc + 11) % 12), 1);
+  const tonicLetter = ((sharps * 4) % 7 + 7) % 7;
+  const tonic = ((sharps * 7) % 12 + 12) % 12;
+  const [syllable, degree] = SOLFEGE[(pitch - tonic + 120) % 12];
+  const letter = (tonicLetter + degree) % 7;
+  const alter = ((pitch - LETTER_STEPS[letter]) % 12 + 18) % 12 - 6;
+  return { step: ((pitch - LETTER_STEPS[letter] - alter) / 12 - 1) * 7 + letter, alter, syllable };
+}
+
+const solfegeTrack = () => state.song?.tracks[Number($("solfege").value)] ?? null;
+const scoreGaps = () => SCORE_GAPS + (solfegeTrack() ? SOLFEGE_GAPS : 0);
+const scoreGap = () => $("score").clientHeight / scoreGaps();
+
+function layoutScore() {
+  $("score").style.height = `${scoreGaps() * SCORE_GAP_REM}rem`;
 }
 
 const scorePxPerTick = (width) => width * (1 - PLAYHEAD) / (VISIBLE_MEASURES * state.song.measureTicks);
@@ -271,11 +299,12 @@ function drawScore(tick) {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, width, height);
   if (!song) return;
+  const labelled = solfegeTrack();
   const style = getComputedStyle(canvas);
   const ink = style.color;
   const tokens = getComputedStyle(document.documentElement);
   const token = (name) => tokens.getPropertyValue(name).trim();
-  const gap = height / SCORE_GAPS;
+  const gap = scoreGap();
   const half = gap / 2;
   const trebleTop = gap * 3.5;
   const bassTop = trebleTop + gap * 8;
@@ -307,7 +336,7 @@ function drawScore(tick) {
         g.strokeStyle = g.fillStyle = token("--loop");
         g.lineWidth = 2;
         g.setLineDash([5, 4]);
-        line(x, trebleTop - gap, x, bassTop + gap * 5);
+        line(x, trebleTop - gap, x, labelled ? height : bassTop + gap * 5);
         g.font = `bold ${gap * 1.4}px system-ui, sans-serif`;
         g.fillText(`↺${w.from / song.measureTicks + 1}`, x + 7, bassTop + gap * 6.2);
         g.restore();
@@ -318,7 +347,66 @@ function drawScore(tick) {
   g.globalAlpha = 0.9;
   g.strokeStyle = token("--playhead");
   g.lineWidth = 2;
-  line(playheadX, gap, playheadX, height - gap);
+  line(playheadX, gap, playheadX, labelled ? SCORE_GAPS * gap : height - gap);
+
+  if (labelled) {
+    const i = song.tracks.indexOf(labelled);
+    const audible = partLevel(i) > 0;
+    const top = SCORE_GAPS * gap;
+    const font = `${gap * 1.7}px system-ui, sans-serif`;
+    const pad = gap * 0.7;
+    const nameOf = NOTATIONS[$("notation").value];
+    g.lineWidth = 3;
+    g.strokeStyle = style.backgroundColor;
+    g.fillStyle = ink;
+    const draw = (label) => {
+      const baseRight = label.x + label.baseWidth * label.scale;
+      if (label.dry || baseRight + label.markWidth < 0) return;
+      const y = top + gap * (label.lane ? 4 : 1.9);
+      g.globalAlpha = audible ? (label.sounding ? 1 : 0.7) : 0.3;
+      g.font = label.sounding ? `bold ${font}` : font;
+      g.save();
+      g.translate(label.x, y);
+      g.scale(label.scale, 1);
+      g.strokeText(label.base, 0, 0);
+      g.fillText(label.base, 0, 0);
+      g.restore();
+      if (!label.mark) return;
+      g.globalAlpha = audible ? 1 : 0.3;
+      g.font = `bold ${font}`;
+      g.strokeText(label.mark, baseRight + 1, y);
+      g.fillText(label.mark, baseRight + 1, y);
+    };
+    const finish = (label, right) => {
+      label.scale = Math.min(1, Math.max(MIN_LABEL_SCALE, (Math.min(right, label.limit) - label.x - label.markWidth) / label.baseWidth));
+      draw(label);
+    };
+    const pending = [null, null];
+    const [first] = windows;
+    const runs = first?.loop ? [{ ...first, shift: first.shift - (first.to - first.from), dry: true }, ...windows] : windows;
+    for (const [k, w] of runs.entries()) {
+      const boundary = xOf(w.from + w.shift) - pad / 2;
+      if (k > 0) for (const label of pending) if (label) label.limit = Math.min(label.limit, boundary);
+      for (const note of labelled.notes) {
+        if (note.start < w.from) continue;
+        if (note.start >= w.to) break;
+        const start = note.start + w.shift;
+        const x = xOf(start) + 1;
+        if (x > width) break;
+        const fit = (lane) => pending[lane] ? (Math.min(x - pad, pending[lane].limit) - pending[lane].x - pending[lane].markWidth) / pending[lane].baseWidth : Infinity;
+        const squeezable = (lane) => pending[lane].base.length + fit(lane);
+        const lane = fit(0) >= ROW_SQUEEZE ? 0 : fit(1) >= ROW_SQUEEZE ? 1 : squeezable(0) >= squeezable(1) ? 0 : 1;
+        if (pending[lane]) finish(pending[lane], x - pad);
+        const [base, mark] = nameOf(note);
+        g.font = font;
+        const baseWidth = g.measureText(base).actualBoundingBoxRight;
+        g.font = `bold ${font}`;
+        const markWidth = mark ? g.measureText(mark).actualBoundingBoxRight + 1 : 0;
+        pending[lane] = { base, mark, x, baseWidth, markWidth, scale: 1, limit: Infinity, lane, dry: w.dry, sounding: start <= tick && tick < Math.min(note.end, w.to) + w.shift };
+      }
+    }
+    for (const label of pending) if (label) finish(label, Infinity);
+  }
 
   const accidentals = [];
   song.tracks.forEach((track, i) => {
@@ -355,8 +443,7 @@ function drawScore(tick) {
 }
 
 function drawNote(g, track, i, note, x1, x2, sounding, audible, colors) {
-  const canvas = $("score");
-  const gap = canvas.clientHeight / SCORE_GAPS;
+  const gap = scoreGap();
   const half = gap / 2;
   const trebleTop = gap * 3.5;
   const bassTop = trebleTop + gap * 8;
@@ -386,7 +473,7 @@ function drawNote(g, track, i, note, x1, x2, sounding, audible, colors) {
   g.ellipse(hx, y, sounding ? rx * 1.12 : rx, sounding ? ry * 1.12 : ry, -0.35, 0, Math.PI * 2);
   g.fill();
   if (!note.alter) return null;
-  return { glyph: note.alter > 0 ? "♯" : "♭", x: hx - rx * 1.1, y: y + gap * 0.65, alpha: audible ? 1 : 0.3 };
+  return { glyph: ACCIDENTALS[note.alter], x: hx - rx * 1.1, y: y + gap * 0.65, alpha: audible ? 1 : 0.3 };
 }
 
 function parseMidi(buffer) {
@@ -512,6 +599,7 @@ function saveSettings() {
     loopCue: $("loopCue").checked,
     countIn: $("countIn").checked,
     metronome: $("metronome").checked,
+    notation: $("notation").value,
   }));
   if (state.songId === null) return;
   localStorage.setItem(songSettingsKey(state.songId), JSON.stringify({
@@ -520,6 +608,7 @@ function saveSettings() {
     to: Number($("to").value),
     loop: $("loop").checked,
     parts: state.parts,
+    solfege: Number($("solfege").value),
   }));
 }
 
@@ -527,6 +616,7 @@ function restoreCommonSettings() {
   const saved = readSettings(COMMON_SETTINGS_KEY);
   for (const id of ["masterVolume", "clickVolume"]) if (typeof saved[id] === "number") $(id).value = saved[id];
   for (const id of ["loopCue", "countIn", "metronome"]) if (typeof saved[id] === "boolean") $(id).checked = saved[id];
+  if (Object.hasOwn(NOTATIONS, saved.notation ?? "")) $("notation").value = saved.notation;
 }
 
 async function refreshSongList(selectId) {
@@ -580,6 +670,8 @@ function clearSong() {
   state.songId = null;
   stop();
   $("parts").replaceChildren();
+  $("solfege").replaceChildren();
+  layoutScore();
   $("play").disabled = true;
   $("position").textContent = "– / –";
   drawScore(0);
@@ -601,6 +693,9 @@ function showSong(record) {
   $("to").value = saved.to ?? song.measures;
   $("loop").checked = saved.loop ?? false;
   renderParts(song, saved.parts ?? []);
+  $("solfege").replaceChildren(new Option("なし", -1), ...song.tracks.map((track, i) => new Option(track.name, i)));
+  $("solfege").value = song.tracks[saved.solfege] ? saved.solfege : -1;
+  layoutScore();
   applyGains();
   state.position = 0;
   updateSeekBounds();
@@ -1151,6 +1246,11 @@ for (const id of ["loop", "loopCue", "metronome"]) $(id).addEventListener("chang
   if (state.mode === "playing") restart();
   else if (state.song) drawScore(state.position);
 });
+$("solfege").addEventListener("change", layoutScore);
+for (const id of ["solfege", "notation"]) $(id).addEventListener("change", () => {
+  if (state.mode !== "playing" && state.song) drawScore(state.position);
+});
+layoutScore();
 restoreCommonSettings();
 pairRange($("tempo"), $("tempoNumber"), changeTempo);
 pairRange($("clickVolume"), $("clickVolumeNumber"), applyClickVolume);
