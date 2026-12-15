@@ -53,7 +53,6 @@
   [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); line-height: 1.45; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
   main, footer { max-width: 40rem; margin: 0 auto; padding: 0 1rem; }
-  main { counter-reset: block; }
   button, input, select { font: inherit; color: inherit; }
   h1, h2, p { margin: 0; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -96,11 +95,11 @@
   .block { padding: .5rem 0 .6rem; border-top: 1px solid var(--rule); }
   .player + .block { margin-top: .6rem; }
   h2 { display: flex; align-items: center; min-height: 1.9rem; font-size: .85rem; font-weight: 700; letter-spacing: .04em; }
-  h2::before { counter-increment: block; content: counter(block, decimal-leading-zero) "  "; font-family: var(--mono); font-size: .75rem; font-weight: 600; color: var(--muted); white-space: pre; }
 
   .row { display: grid; grid-template-columns: var(--cols); align-items: center; column-gap: .4rem; min-height: 2.75rem; }
   .row > .label { grid-column: 1; min-width: 0; font-size: .85rem; font-weight: 600; white-space: nowrap; }
   .row > input[type=range] { grid-column: 2 / 4; }
+  .wrap-label > .label { white-space: normal; line-height: 1.2; }
   .row > input[type=number] { grid-column: 4; }
   .row > select { grid-column: 2 / 5; }
   .row > .span-row { grid-column: 2 / 5; display: flex; align-items: center; gap: .4rem; font-size: .9rem; }
@@ -165,29 +164,15 @@
       <input type="range" id="seek" aria-label="再生位置" min="0" max="0" step="1" value="0">
     </section>
     <section class="block" aria-labelledby="tempoHeading">
-      <h2 id="tempoHeading">テンポ・範囲</h2>
+      <h2 id="tempoHeading">再生設定</h2>
       <div class="row">
         <label class="label" for="tempo">テンポ ♩=</label>
         <input type="range" id="tempo" min="30" max="180" step="1" value="100">
         <input type="number" id="tempoNumber" min="30" max="180" step="1" inputmode="numeric" aria-label="テンポ（数値）">
       </div>
       <div class="row">
-        <span class="label">範囲</span>
+        <span class="label">再生箇所</span>
         <span class="span-row"><input type="number" id="from" min="1" value="1" inputmode="numeric" aria-label="開始小節">〜<input type="number" id="to" min="1" value="1" inputmode="numeric" aria-label="終了小節">小節<label class="inline-check"><input type="checkbox" id="loop">ループ</label></span>
-      </div>
-    </section>
-
-    <section class="block" aria-labelledby="cueHeading">
-      <h2 id="cueHeading">合図とメトロノーム</h2>
-      <div class="checks">
-        <label><input type="checkbox" id="loopCue" checked>ループ前に合図</label>
-        <label><input type="checkbox" id="countIn" checked>カウント1小節</label>
-        <label><input type="checkbox" id="metronome">メトロノーム</label>
-      </div>
-      <div class="row">
-        <label class="label" for="clickVolume">音量</label>
-        <input type="range" id="clickVolume" aria-label="合図とメトロノームの音量" min="0" max="100" step="1" value="60">
-        <input type="number" id="clickVolumeNumber" min="0" max="100" step="1" inputmode="numeric" aria-label="合図とメトロノームの音量（数値）">
       </div>
     </section>
 
@@ -214,6 +199,20 @@
           <option value="fixed">固定ド</option>
           <option value="letter">英語音名</option>
         </select>
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="cueHeading">
+      <h2 id="cueHeading">メトロノーム</h2>
+      <div class="checks">
+        <label><input type="checkbox" id="loopCue" checked>ループ前に合図</label>
+        <label><input type="checkbox" id="countIn" checked>カウント1小節</label>
+        <label><input type="checkbox" id="metronome">メトロノーム</label>
+      </div>
+      <div class="row wrap-label">
+        <label class="label" for="clickVolume">メトロノーム<wbr>音量</label>
+        <input type="range" id="clickVolume" min="0" max="100" step="1" value="60">
+        <input type="number" id="clickVolumeNumber" min="0" max="100" step="1" inputmode="numeric" aria-label="メトロノーム音量（数値）">
       </div>
     </section>
   </div>
