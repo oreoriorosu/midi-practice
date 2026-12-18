@@ -51,7 +51,7 @@
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
-  body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); line-height: 1.45; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+  body { margin: 0; padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--bg); color: var(--text); font-family: var(--sans); line-height: 1.45; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
   main, footer { max-width: 40rem; margin: 0 auto; padding: 0 1rem; }
   button, input, select { font: inherit; color: inherit; }
   h1, h2, p { margin: 0; }
@@ -75,16 +75,29 @@
   #score { display: block; width: 100%; color: var(--text); background: var(--score-bg); touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none; }
   #score:active { cursor: grabbing; }
   .transport { display: flex; align-items: center; gap: .6rem; margin-top: .35rem; }
-  .play, .stop { display: grid; place-items: center; flex: none; padding: 0; cursor: pointer; }
+  .play, .stop, .tool { display: grid; place-items: center; flex: none; padding: 0; cursor: pointer; }
   .play { width: 3.25rem; height: 3.25rem; border: 0; border-radius: .8rem; background: var(--text); color: var(--panel); }
-  .stop { width: 2.5rem; height: 2.5rem; border: 1px solid var(--track); border-radius: .6rem; background: transparent; }
+  .stop, .tool { width: 2.5rem; height: 2.5rem; border: 1px solid var(--track); border-radius: .6rem; background: transparent; }
   .play svg { width: 1.35rem; height: 1.35rem; fill: currentColor; }
-  .stop svg { width: 1rem; height: 1rem; fill: currentColor; }
+  .stop svg, .tool svg { width: 1rem; height: 1rem; fill: currentColor; }
   .play:disabled, .stop:disabled { opacity: .35; cursor: default; }
   #play .icon-pause, #play[data-playing] .icon-play { display: none; }
   #play[data-playing] .icon-pause { display: block; }
   .position { flex: 1; min-width: 0; font-size: .9rem; font-weight: 600; font-variant-numeric: tabular-nums; }
   #seek { block-size: 2rem; }
+  #fullscreen .icon-shrink, .fullscreen #fullscreen .icon-expand { display: none; }
+  .fullscreen #fullscreen .icon-shrink { display: block; }
+  body.fullscreen { overflow: hidden; }
+  .fullscreen .player { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; margin: 0; padding: max(.75rem, env(safe-area-inset-top)) max(1.5rem, env(safe-area-inset-right)) max(.75rem, env(safe-area-inset-bottom)) max(1.5rem, env(safe-area-inset-left)); border: 0; box-shadow: none; }
+  .fullscreen #score { flex: 1 1 0; min-height: 0; margin-block: auto; }
+  .fullscreen .transport, .fullscreen #seek { flex: none; }
+  @media (orientation: landscape) {
+    .fullscreen .player { display: grid; grid-template-columns: auto auto 10rem minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr) auto; column-gap: .6rem; align-items: center; }
+    .fullscreen .transport { display: contents; }
+    .fullscreen #score { grid-column: 1 / -1; height: 100%; }
+    .fullscreen #seek { order: 1; }
+    .fullscreen #fullscreen { order: 2; }
+  }
 
   .checks { display: grid; grid-template-columns: 1fr 1fr; column-gap: .75rem; }
   .checks label { display: flex; align-items: center; gap: .55rem; min-height: 2.4rem; font-size: .9rem; cursor: pointer; }
@@ -160,6 +173,10 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h12v12H6z"/></svg>
         </button>
         <span class="position" id="position">– / –</span>
+        <button id="fullscreen" type="button" class="tool" aria-label="譜面を全画面で表示">
+          <svg class="icon-expand" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg>
+          <svg class="icon-shrink" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h2v6H4V8h4zm6 0h2v4h4v2h-6zM4 14h6v6H8v-4H4zm10 0h6v2h-4v4h-2z"/></svg>
+        </button>
       </div>
       <input type="range" id="seek" aria-label="再生位置" min="0" max="0" step="1" value="0">
     </section>
@@ -250,6 +267,7 @@ const NOTATIONS = {
   letter: (note) => [LETTERS[(note.step % 7 + 7) % 7], ACCIDENTALS[note.alter] ?? ""],
 };
 const VISIBLE_MEASURES = 3;
+const FULLSCREEN_MEASURES = 2;
 const PLAYHEAD = 0.15;
 const MIN_BEAT_GAPS = 3.25;
 const HOME_SNAP = 2;
@@ -294,8 +312,23 @@ function labelRows() {
 const scoreGaps = () => labelRows().reduce((sum, row) => sum + row.gaps, SCORE_GAPS);
 const scoreGap = () => $("score").clientHeight / scoreGaps();
 
+const isFullscreen = () => document.body.classList.contains("fullscreen");
+
 function layoutScore() {
-  $("score").style.height = `${scoreGaps() * SCORE_GAP_REM}rem`;
+  const canvas = $("score");
+  const full = isFullscreen() && state.song;
+  canvas.style.height = full ? "" : `${scoreGaps() * SCORE_GAP_REM}rem`;
+  canvas.style.maxHeight = full ? `${canvas.clientWidth * (1 - PLAYHEAD) / (FULLSCREEN_MEASURES * state.song.measureTicks / state.song.beatTicks * MIN_BEAT_GAPS) * scoreGaps()}px` : "";
+}
+
+function setFullscreen(on) {
+  document.body.classList.toggle("fullscreen", on);
+  $("fullscreen").setAttribute("aria-label", on ? "全画面を終了" : "譜面を全画面で表示");
+  layoutScore();
+  if (on && !document.fullscreenElement) document.documentElement.requestFullscreen?.()?.then(() => screen.orientation?.lock?.("landscape")).catch(() => {});
+  if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  if (!on && document.visibilityState === "visible") screen.orientation?.unlock?.();
+  if (state.mode !== "playing" && state.song) drawScore(state.position);
 }
 
 const scorePxPerTick = (width) => Math.max(width * (1 - PLAYHEAD) / (VISIBLE_MEASURES * state.song.measureTicks), scoreGap() * MIN_BEAT_GAPS / state.song.beatTicks);
@@ -1337,6 +1370,9 @@ new ResizeObserver(() => { if (state.mode !== "playing" && state.song) drawScore
 $("seek").addEventListener("change", seekTo);
 for (const id of ["from", "to"]) $(id).addEventListener("change", changeRange);
 $("verse").addEventListener("change", chooseVerse);
+$("fullscreen").addEventListener("click", () => setFullscreen(!isFullscreen()));
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && isFullscreen()) setFullscreen(false); });
+window.addEventListener("resize", layoutScore);
 for (const id of ["loop", "loopCue", "metronome"]) $(id).addEventListener("change", () => {
   if (state.mode === "playing") restart();
   else if (state.song) drawScore(state.position);
