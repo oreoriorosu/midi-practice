@@ -434,7 +434,7 @@ function drawScore(tick) {
     for (const label of pending) if (label) finish(label, Infinity);
   }
 
-  const accidentals = [];
+  const accidentals = new Map();
   song.tracks.forEach((track, i) => {
     const audible = partLevel(i) > 0;
     const colors = { ink, part: token(`--part-${i % PART_TOKENS}`) };
@@ -449,7 +449,10 @@ function drawScore(tick) {
         if (x2 < 0) continue;
         if (x1 > width) break;
         const accidental = drawNote(g, track, i, note, x1, x2, start <= tick && tick < end, audible, colors);
-        if (accidental) accidentals.push(accidental);
+        if (!accidental) continue;
+        const key = `${x1} ${accidental.y} ${accidental.glyph}`;
+        const shared = accidentals.get(key);
+        accidentals.set(key, shared ? { ...shared, x: Math.min(shared.x, accidental.x), alpha: Math.max(shared.alpha, accidental.alpha) } : accidental);
       }
     }
   });
@@ -458,7 +461,7 @@ function drawScore(tick) {
   g.textAlign = "right";
   g.lineWidth = 3;
   g.strokeStyle = style.backgroundColor;
-  for (const a of accidentals) {
+  for (const a of accidentals.values()) {
     g.globalAlpha = a.alpha;
     g.strokeText(a.glyph, a.x, a.y);
     g.fillStyle = ink;
