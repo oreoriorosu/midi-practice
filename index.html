@@ -53,7 +53,6 @@
   [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); line-height: 1.45; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
   main, footer { max-width: 40rem; margin: 0 auto; padding: 0 1rem; }
-  main { counter-reset: block; }
   button, input, select { font: inherit; color: inherit; }
   h1, h2, p { margin: 0; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -87,26 +86,20 @@
   .position { flex: 1; min-width: 0; font-size: .9rem; font-weight: 600; font-variant-numeric: tabular-nums; }
   #seek { block-size: 2rem; }
 
-  .options { padding-top: 1rem; }
-  .options summary { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.25rem; padding: 0 .75rem; border: 1px solid var(--rule); border-radius: .5rem; background: var(--panel); font-size: .85rem; font-weight: 700; list-style: none; cursor: pointer; }
-  .options summary::-webkit-details-marker { display: none; }
-  .options summary::before { content: ""; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .15s; }
-  .options[open] summary::before { transform: rotate(45deg); }
   .checks { display: grid; grid-template-columns: 1fr 1fr; column-gap: .75rem; }
   .checks label { display: flex; align-items: center; gap: .55rem; min-height: 2.4rem; font-size: .9rem; cursor: pointer; }
   input[type=checkbox] { flex: none; width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--text); cursor: pointer; }
   .checks { padding-top: .35rem; }
-  .options .row { padding-bottom: .35rem; }
   .inline-check { display: flex; align-items: center; gap: .45rem; min-height: 2.75rem; margin-left: auto; font-weight: 600; cursor: pointer; }
 
   .block { padding: .5rem 0 .6rem; border-top: 1px solid var(--rule); }
-  .options + .block { margin-top: .6rem; }
-  h2 { display: flex; align-items: center; min-height: 1.9rem; font-size: .85rem; font-weight: 700; letter-spacing: .04em; }
-  h2::before { counter-increment: block; content: counter(block, decimal-leading-zero) "  "; font-family: var(--mono); font-size: .75rem; font-weight: 600; color: var(--muted); white-space: pre; }
+  .player + .block { margin-top: .6rem; border-top: 0; }
+  h2 { display: flex; align-items: center; min-height: 1.9rem; font-size: 1rem; font-weight: 700; letter-spacing: .04em; }
 
   .row { display: grid; grid-template-columns: var(--cols); align-items: center; column-gap: .4rem; min-height: 2.75rem; }
   .row > .label { grid-column: 1; min-width: 0; font-size: .85rem; font-weight: 600; white-space: nowrap; }
   .row > input[type=range] { grid-column: 2 / 4; }
+  .wrap-label > .label { white-space: normal; line-height: 1.2; }
   .row > input[type=number] { grid-column: 4; }
   .row > select { grid-column: 2 / 5; }
   .row > .span-row { grid-column: 2 / 5; display: flex; align-items: center; gap: .4rem; font-size: .9rem; }
@@ -170,29 +163,15 @@
       </div>
       <input type="range" id="seek" aria-label="再生位置" min="0" max="0" step="1" value="0">
     </section>
-    <details class="options">
-      <summary>クリック設定</summary>
-      <div class="checks">
-        <label><input type="checkbox" id="loopCue" checked>ループ前に合図</label>
-        <label><input type="checkbox" id="countIn" checked>カウント1小節</label>
-        <label><input type="checkbox" id="metronome">メトロノーム</label>
-      </div>
-      <div class="row">
-        <label class="label" for="clickVolume">クリック音量</label>
-        <input type="range" id="clickVolume" min="0" max="100" step="1" value="60">
-        <input type="number" id="clickVolumeNumber" min="0" max="100" step="1" inputmode="numeric" aria-label="クリック音量（数値）">
-      </div>
-    </details>
-
     <section class="block" aria-labelledby="tempoHeading">
-      <h2 id="tempoHeading">テンポ・範囲</h2>
+      <h2 id="tempoHeading">再生設定</h2>
       <div class="row">
         <label class="label" for="tempo">テンポ ♩=</label>
         <input type="range" id="tempo" min="30" max="180" step="1" value="100">
         <input type="number" id="tempoNumber" min="30" max="180" step="1" inputmode="numeric" aria-label="テンポ（数値）">
       </div>
       <div class="row">
-        <span class="label">範囲</span>
+        <span class="label">再生箇所</span>
         <span class="span-row"><input type="number" id="from" min="1" value="1" inputmode="numeric" aria-label="開始小節">〜<input type="number" id="to" min="1" value="1" inputmode="numeric" aria-label="終了小節">小節<label class="inline-check"><input type="checkbox" id="loop">ループ</label></span>
       </div>
     </section>
@@ -220,6 +199,20 @@
           <option value="fixed">固定ド</option>
           <option value="letter">英語音名</option>
         </select>
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="cueHeading">
+      <h2 id="cueHeading">メトロノーム</h2>
+      <div class="checks">
+        <label><input type="checkbox" id="loopCue" checked>ループ前に合図</label>
+        <label><input type="checkbox" id="countIn" checked>カウント1小節</label>
+        <label><input type="checkbox" id="metronome">メトロノーム</label>
+      </div>
+      <div class="row wrap-label">
+        <label class="label" for="clickVolume">メトロノーム<wbr>音量</label>
+        <input type="range" id="clickVolume" min="0" max="100" step="1" value="60">
+        <input type="number" id="clickVolumeNumber" min="0" max="100" step="1" inputmode="numeric" aria-label="メトロノーム音量（数値）">
       </div>
     </section>
   </div>
@@ -250,6 +243,7 @@ const NOTATIONS = {
 };
 const VISIBLE_MEASURES = 3;
 const PLAYHEAD = 0.15;
+const MIN_BEAT_GAPS = 3.25;
 const HOME_SNAP = 2;
 const SCORE_GAPS = 19.5;
 const SOLFEGE_GAPS = 4.6;
@@ -277,7 +271,7 @@ function layoutScore() {
   $("score").style.height = `${scoreGaps() * SCORE_GAP_REM}rem`;
 }
 
-const scorePxPerTick = (width) => width * (1 - PLAYHEAD) / (VISIBLE_MEASURES * state.song.measureTicks);
+const scorePxPerTick = (width) => Math.max(width * (1 - PLAYHEAD) / (VISIBLE_MEASURES * state.song.measureTicks), scoreGap() * MIN_BEAT_GAPS / state.song.beatTicks);
 
 function displayWindows(tick, aheadTicks) {
   const song = state.song;
@@ -723,9 +717,12 @@ function showSong(record) {
 
 function renderParts(song, saved) {
   state.parts = song.tracks.map((_, i) => ({ volume: 0.8, mute: false, solo: false, ...saved[i] }));
+  const soloed = state.parts.findIndex((part) => part.solo);
+  state.parts.forEach((part, i) => { part.solo = i === soloed; });
   $("parts").replaceChildren(...song.tracks.map((track, i) => {
     const row = document.createElement("div");
     row.className = "row part";
+    row.dataset.index = i;
     row.style.setProperty("--part-color", `var(--part-${i % PART_TOKENS})`);
     row.innerHTML = `
       <span class="label part-name"><span class="dot"></span><span class="name"></span></span>
@@ -747,9 +744,11 @@ function renderParts(song, saved) {
       chip.setAttribute("aria-label", `${track.name} ${chip.textContent}`);
       chip.setAttribute("aria-pressed", String(Boolean(state.parts[i][chip.dataset.kind])));
       chip.addEventListener("click", () => {
-        const on = chip.getAttribute("aria-pressed") !== "true";
-        chip.setAttribute("aria-pressed", String(on));
-        state.parts[i][chip.dataset.kind] = on;
+        const kind = chip.dataset.kind;
+        const on = !state.parts[i][kind];
+        if (on && kind === "solo") state.parts.forEach((part) => { part.solo = false; });
+        state.parts[i][kind] = on;
+        for (const other of $("parts").querySelectorAll(`.chip[data-kind="${kind}"]`)) other.setAttribute("aria-pressed", String(state.parts[other.closest(".part").dataset.index][kind]));
         applyGains();
         saveSettings();
       });
