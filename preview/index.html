@@ -91,6 +91,13 @@
   .fullscreen .player { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; margin: 0; padding: max(.6rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(.4rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)); border: 0; box-shadow: none; }
   .fullscreen #score { flex: 1 1 0; min-height: 0; margin-block: auto; }
   .fullscreen .transport, .fullscreen #seek { flex: none; }
+  @media (orientation: landscape) {
+    .fullscreen .player { display: grid; grid-template-columns: auto auto 10rem minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr) auto; column-gap: .6rem; align-items: center; }
+    .fullscreen .transport { display: contents; }
+    .fullscreen #score { grid-column: 1 / -1; height: 100%; }
+    .fullscreen #seek { order: 1; }
+    .fullscreen #fullscreen { order: 2; }
+  }
 
   .checks { display: grid; grid-template-columns: 1fr 1fr; column-gap: .75rem; }
   .checks label { display: flex; align-items: center; gap: .55rem; min-height: 2.4rem; font-size: .9rem; cursor: pointer; }
@@ -318,8 +325,9 @@ function setFullscreen(on) {
   document.body.classList.toggle("fullscreen", on);
   $("fullscreen").setAttribute("aria-label", on ? "全画面を終了" : "譜面を全画面で表示");
   layoutScore();
-  if (on && !document.fullscreenElement) document.documentElement.requestFullscreen?.()?.catch(() => {});
+  if (on && !document.fullscreenElement) document.documentElement.requestFullscreen?.()?.then(() => screen.orientation?.lock?.("landscape")).catch(() => {});
   if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  if (!on && document.visibilityState === "visible") screen.orientation?.unlock?.();
   if (state.mode !== "playing" && state.song) drawScore(state.position);
 }
 
